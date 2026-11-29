@@ -11,155 +11,63 @@ var callSetGovernor = rpc.declare({ object: 'luci.airoha_npu', method: 'setGover
 var callSetMaxFreq = rpc.declare({ object: 'luci.airoha_npu', method: 'setMaxFreq', params: ['freq'] });
 var callSetOverclock = rpc.declare({ object: 'luci.airoha_npu', method: 'setOverclock', params: ['freq_mhz'] });
 
-/* ── Theme-adaptive CSS (with dark mode + responsive + Argon optimization) ── */
-var themeCSS = '\
-.soc-card{background:var(--soc-card-bg);border:1px solid var(--soc-border);border-radius:8px;padding:14px;transition:border-color .3s,background-color .3s}\
-.soc-card-accent{border-left-width:3px;border-left-style:solid}\
-.soc-muted{color:var(--soc-muted)}\
-.soc-text{color:var(--soc-text)}\
-.soc-label{font-size:11px;color:var(--soc-muted)}\
-.soc-bar-track{background:var(--soc-bar-track);border-radius:4px;overflow:hidden}\
-.soc-pse-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}\
-.soc-pse-cell{background:var(--soc-card-bg);border:1px solid var(--soc-border);border-radius:5px;padding:6px 8px;font-size:12px;transition:border-color .3s}\
-.soc-gdm-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:10px}\
-.soc-gdm-grid .soc-card{min-width:0}\
-.soc-cdm-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:10px}\
-/* PPE table responsive wrapper */\
-.soc-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -1px}\
-.soc-table-wrap .table{min-width:600px;margin-bottom:0}\
-/* Touch optimization */\
-.soc-card select,.soc-card input,.soc-card button{min-height:36px}\
-/* ── Responsive: Tablet ( < 768px ) ── */\
-@media(max-width:768px){\
-  .soc-gdm-grid{grid-template-columns:1fr;gap:8px}\
-  .soc-cdm-grid{grid-template-columns:1fr;gap:8px}\
-  .soc-pse-grid{grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:4px}\
-  .soc-card{padding:12px}\
-  #fe-diagram .soc-card{padding:10px 12px}\
-}\
-/* ── Responsive: Mobile ( < 480px ) ── */\
-@media(max-width:480px){\
-  .soc-pse-grid{grid-template-columns:repeat(2,1fr);gap:4px}\
-  .soc-pse-cell{padding:5px 6px;font-size:11px}\
-  .soc-card{padding:10px;border-radius:6px}\
-  .soc-label{font-size:10px}\
-  .soc-text{font-size:13px}\
-  #cpu-freq-bar-wrap{flex-direction:column;align-items:stretch;gap:6px}\
-  #cpu-freq-bar-wrap > span{text-align:center;font-size:11px}\
-  #cpu-freq-bar-wrap > div{min-width:0;max-width:none}\
-  .soc-card select,.soc-card input,.soc-card button{min-height:44px}\
-}\
+/*
+ * Every colour below comes from the custom properties LuCI themes export,
+ * with a literal fallback for a theme that does not define one. That is what
+ * makes the page follow the active theme, including its dark mode and its
+ * palette variants, without this file knowing which theme is running.
+ *
+ * Text that sits on a filled surface takes its ink from the matching
+ * --on-*-color, because a hardcoded white fails against half of the dark
+ * fills, and a chip with no status colour is drawn as an outline rather than
+ * invented as a filled pair the tier makes no promise about. Nothing is
+ * declared on :root and every selector carries the package prefix, so the
+ * sheet cannot reach another application's page.
+ */
+var viewCSS = '\
+.airoha-npu-card{background:var(--background-color-high,#fff);border:1px solid var(--border-color-medium,#d0d0d0);border-radius:8px;padding:14px;transition:border-color .3s}\
+.airoha-npu-card-active{border-color:var(--primary-color-medium,#2196f3)}\
+.airoha-npu-title{font-weight:bold;font-size:14px;color:var(--text-color-highest,#111)}\
+.airoha-npu-muted{color:var(--text-color-medium,#666)}\
+.airoha-npu-text{color:var(--text-color-high,#222)}\
+.airoha-npu-label{font-size:11px;color:var(--text-color-medium,#666)}\
+.airoha-npu-ok{color:var(--success-color-medium,#4caf50)}\
+.airoha-npu-warn{color:var(--warn-color-medium,#ff9800)}\
+.airoha-npu-error{color:var(--error-color-medium,#f44336)}\
+.airoha-npu-idle{color:var(--text-color-medium,#666)}\
+.airoha-npu-dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}\
+.airoha-npu-chip{padding:1px 7px;border-radius:3px;font-size:10px;font-weight:600;text-transform:uppercase}\
+.airoha-npu-chip-on{background:var(--success-color-high,#2e7d32);color:var(--on-success-color,#fff)}\
+.airoha-npu-chip-npu{background:var(--primary-color-high,#1565c0);color:var(--on-primary-color,#fff)}\
+.airoha-npu-chip-off{background:none;border:1px solid var(--border-color-medium,#d0d7de);color:var(--text-color-medium,#666)}\
+.airoha-npu-bar-track{background:var(--border-color-medium,#d0d7de);border-radius:4px;overflow:hidden}\
+.airoha-npu-bar-fill{height:100%;border-radius:4px;transition:width .5s}\
+.airoha-npu-bar-ok{background:var(--success-color-high,#2e7d32)}\
+.airoha-npu-bar-warn{background:var(--warn-color-high,#e65100)}\
+.airoha-npu-bar-error{background:var(--error-color-high,#c62828)}\
+.airoha-npu-bar-idle{background:var(--border-color-high,#9aa4ad)}\
+.airoha-npu-freq-value{font-weight:bold;font-size:13px;color:var(--text-color-highest,#111);margin-bottom:4px}\
+.airoha-npu-freq-row{display:flex;align-items:center;gap:10px}\
+.airoha-npu-freq-track{flex:1;width:100%;max-width:350px;height:12px}\
+.airoha-npu-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:10px;align-items:start}\
+.airoha-npu-pse-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}\
+.airoha-npu-pse-cell{background:var(--background-color-high,#fff);border:1px solid var(--border-color-medium,#d0d0d0);border-radius:5px;padding:6px 8px;font-size:12px}\
+.airoha-npu-pse-cell-drop{border-color:var(--error-color-medium,#f44336)}\
 ';
 
-function isDarkMode() {
-	// Sample multiple elements to get a reliable reading
-	var els = [document.body, document.querySelector('.main-content'), document.querySelector('#maincontent'), document.querySelector('.cbi-map')];
-	for (var i = 0; i < els.length; i++) {
-		if (!els[i]) continue;
-		var bg = window.getComputedStyle(els[i]).backgroundColor;
-		var m = bg.match(/\d+/g);
-		if (m && m.length >= 3) {
-			var a = m.length >= 4 ? parseFloat(m[3]) : 1;
-			if (a < 0.1) continue; // transparent, skip
-			var lum = (parseInt(m[0]) * 299 + parseInt(m[1]) * 587 + parseInt(m[2]) * 114) / 1000;
-			return lum < 128;
-		}
-	}
-	// Fallback: check if any known dark theme stylesheet is loaded
-	var sheets = document.querySelectorAll('link[href*="dark"], link[href*="glass"]');
-	return sheets.length > 0;
-}
-
-function isArgonTheme() {
-	// Detect Argon theme by checking for known classes or attributes (light or dark)
-	var body = document.body;
-	if (body.classList.contains('dark-theme') || body.classList.contains('argon-dark')) return true;
-	if (body.classList.contains('light-theme') || body.classList.contains('argon-light')) return true;
-	if (body.getAttribute('data-theme') === 'dark' || body.getAttribute('data-theme') === 'light') return true;
-	// Check for Argon-specific CSS variables
-	var testEl = document.createElement('div');
-	testEl.style.display = 'none';
-	document.body.appendChild(testEl);
-	var cs = window.getComputedStyle(testEl);
-	var hasArgonVar = cs.getPropertyValue('--argon-primary') !== '' || cs.getPropertyValue('--primary-color') !== '';
-	document.body.removeChild(testEl);
-	return hasArgonVar;
-}
-
-var _lastDarkMode = null;
-var _lastIsArgon = null;
-
-function injectCSS() {
-	var el = document.getElementById('soc-theme-css');
-	if (!el) { el = document.createElement('style'); el.id = 'soc-theme-css'; document.head.appendChild(el); }
-	var dark = isDarkMode();
-	var argon = isArgonTheme();
-	if (dark === _lastDarkMode && argon === _lastIsArgon) return;
-	_lastDarkMode = dark;
-	_lastIsArgon = argon;
-
-	var vars;
-	if (dark) {
-		if (argon) {
-			// Argon dark theme - optimized for Argon's visual language
-			vars = ':root{' +
-				'--soc-card-bg:#1c1c1e;' +
-				'--soc-border:#2c2c2e;' +
-				'--soc-muted:#8e8e93;' +
-				'--soc-text:#e5e5ea;' +
-				'--soc-bar-track:#2c2c2e;' +
-				'--soc-table-header-bg:#2c2c2e;' +
-				'--soc-table-border:#2c2c2e;' +
-				'}';
-		} else {
-			// Generic dark theme
-			vars = ':root{' +
-				'--soc-card-bg:#1a1a1a;' +
-				'--soc-border:#333;' +
-				'--soc-muted:#9e9e9e;' +
-				'--soc-text:#e8e8e8;' +
-				'--soc-bar-track:#2d2d2d;' +
-				'--soc-table-header-bg:#252525;' +
-				'--soc-table-border:#333;' +
-				'}';
-		}
-	} else {
-		// Light mode - keep clean and bright
-		vars = ':root{' +
-			'--soc-card-bg:#ffffff;' +
-			'--soc-border:#e0e0e0;' +
-			'--soc-muted:#757575;' +
-			'--soc-text:#212121;' +
-			'--soc-bar-track:#eeeeee;' +
-			'--soc-table-header-bg:#fafafa;' +
-			'--soc-table-border:#e0e0e0;' +
-			'}';
-	}
-	el.textContent = themeCSS + vars;
-}
-
 /* ── Helpers ── */
-
 var psePortMap = [
-	{ name: 'GDM1', label: 'Switch 1G',   color: '#ff9800' },
-	{ name: 'GDM2', label: 'WAN 10G',     color: '#4caf50' },
-	{ name: 'CDM1', label: 'CPU DMA 1',   color: '#607d8b' },
-	{ name: 'GDM3', label: 'GDM3',        color: '#607d8b' },
-	{ name: 'CDM2', label: 'CPU DMA 2',   color: '#607d8b' },
-	{ name: 'PPE0', label: 'PPE Eng 0',   color: '#2196f3' },
-	{ name: 'PPE1', label: 'PPE Eng 1',   color: '#2196f3' },
-	{ name: 'PPE2', label: 'PPE Eng 2',   color: '#2196f3' },
-	{ name: 'CDM3', label: 'CPU DMA 3',   color: '#607d8b' },
-	{ name: 'GDM4', label: 'LAN2 10G',    color: '#4caf50' }
+	'CDM1', 'GDM1', 'GDM2', 'GDM3', 'PPE1', 'CDM2', 'CDM3', 'CDM4', 'PPE2', 'GDM4'
 ];
 
-function fmtFreq(khz) { return (!khz || khz === 0) ? 'N/A' : (khz / 1000).toFixed(0) + ' MHz'; }
+function fmtFreq(khz) { return (!khz || khz === 0) ? _('N/A') : (khz / 1000).toFixed(0) + ' MHz'; }
 function fmtK(n) {
 	if (!n || n === 0) return '0';
 	if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
 	if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
 	return n.toString();
 }
+
 function calcTotalMem(regions) {
 	var t = 0;
 	(regions || []).forEach(function(r) {
@@ -169,30 +77,36 @@ function calcTotalMem(regions) {
 	return t >= 1024 ? (t/1024).toFixed(0)+' MiB' : t+' KiB';
 }
 
+// Occupancy shown as a load: quiet is good, full is not. Returned as a class
+// from the export tier so the shade follows the theme.
+function loadClass(pct) {
+	return pct > 80 ? 'error' : pct > 50 ? 'warn' : 'ok';
+}
 
-/* ── Frame Engine Diagram (NPU, PPE, and Ethernet offload) ── */
+/* ── Frame Engine Diagram (NPU, PPE flows, PSE queues) ── */
 function renderFeDiagram(fe, st) {
+	if (!fe || fe.error) return E('div', { 'class': 'airoha-npu-muted' }, _('devmem is not available on this build'));
 	st = st || {};
-	if (!fe || fe.error) return E('div', { 'class': 'soc-muted' }, _('devmem not available on this build'));
+
 	var ports = Array.isArray(fe.pse_ports) ? fe.pse_ports : [];
 
 	// Helper: GDM card
-	function gdmCard(key, name, label, color, pse) {
+	function gdmCard(key, name, label, pse) {
 		var d = fe[key] || {};
 		var active = d.tx > 0 || d.rx > 0;
-		return E('div', { 'class': 'soc-card soc-card-accent', 'style': 'border-left-color:'+color + (active?';border-color:'+color:'') }, [
-			E('div', { 'style': 'display:flex;justify-content:space-between;align-items:baseline;margin-bottom:2px' }, [
-				E('span', { 'style': 'font-weight:bold;color:'+color+';font-size:14px' }, name),
-				E('span', { 'class': 'soc-label' }, pse)
+		return E('div', { 'class': 'airoha-npu-card' + (active ? ' airoha-npu-card-active' : '') }, [
+			E('div', { 'style': 'display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:2px' }, [
+				E('span', { 'class': 'airoha-npu-title' }, name),
+				E('span', { 'class': 'airoha-npu-label' }, pse)
 			]),
-			E('div', { 'class': 'soc-label', 'style': 'margin-bottom:6px' }, label),
+			E('div', { 'class': 'airoha-npu-label', 'style': 'margin-bottom:6px' }, label),
 			E('div', { 'style': 'display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px' }, [
-				E('span', { 'class': 'soc-muted' }, 'TX'), E('span', { 'class': 'soc-text', 'style': 'text-align:right' }, fmtK(d.tx)),
-				E('span', { 'class': 'soc-muted' }, 'RX'), E('span', { 'class': 'soc-text', 'style': 'text-align:right' }, fmtK(d.rx))
+				E('span', { 'class': 'airoha-npu-muted' }, _('TX')), E('span', { 'class': 'airoha-npu-text', 'style': 'text-align:right' }, fmtK(d.tx)),
+				E('span', { 'class': 'airoha-npu-muted' }, _('RX')), E('span', { 'class': 'airoha-npu-text', 'style': 'text-align:right' }, fmtK(d.rx))
 			].concat(d.tx_drop > 0 ? [
-				E('span', { 'style': 'color:#f44336' }, 'TX Drop'), E('span', { 'style': 'color:#f44336;text-align:right' }, fmtK(d.tx_drop))
+				E('span', { 'class': 'airoha-npu-error' }, _('TX Drop')), E('span', { 'class': 'airoha-npu-error', 'style': 'text-align:right' }, fmtK(d.tx_drop))
 			] : []).concat(d.rx_drop > 0 ? [
-				E('span', { 'style': 'color:#f44336' }, 'RX Drop'), E('span', { 'style': 'color:#f44336;text-align:right' }, fmtK(d.rx_drop))
+				E('span', { 'class': 'airoha-npu-error' }, _('RX Drop')), E('span', { 'class': 'airoha-npu-error', 'style': 'text-align:right' }, fmtK(d.rx_drop))
 			] : []))
 		]);
 	}
@@ -202,53 +116,68 @@ function renderFeDiagram(fe, st) {
 		var d = fe[key] || {};
 		var total = (d.rx_cpu||0) + (d.rx_hwf||0);
 		var pct = total > 0 ? ((d.rx_hwf/total)*100).toFixed(1) : '0.0';
-		var barCol = total===0 ? 'var(--soc-border)' : parseFloat(pct)>80 ? '#4caf50' : parseFloat(pct)>50 ? '#ff9800' : '#f44336';
-		return E('div', { 'class': 'soc-card' }, [
-			E('div', { 'style': 'display:flex;justify-content:space-between;margin-bottom:4px' }, [
-				E('span', { 'style': 'font-weight:bold;color:#607d8b;font-size:13px' }, name+' '+pse),
-				E('span', { 'class': 'soc-label' }, label)
+		// Here a high share is the good case: it is traffic the CPU never saw.
+		var barCls = total === 0 ? 'idle' : parseFloat(pct) > 80 ? 'ok' : parseFloat(pct) > 50 ? 'warn' : 'error';
+		return E('div', { 'class': 'airoha-npu-card' }, [
+			E('div', { 'style': 'display:flex;justify-content:space-between;gap:8px;margin-bottom:4px' }, [
+				E('span', { 'class': 'airoha-npu-title', 'style': 'font-size:13px' }, name+' '+pse),
+				E('span', { 'class': 'airoha-npu-label' }, label)
 			]),
-			E('div', { 'class': 'soc-text', 'style': 'font-size:12px;margin-bottom:4px' }, _('HW Offload: ') + pct + '%'),
-			E('div', { 'class': 'soc-bar-track', 'style': 'height:6px' }, [
-				E('div', { 'style': 'background:'+barCol+';height:100%;width:'+pct+'%;transition:width .5s;border-radius:4px' })
+			E('div', { 'class': 'airoha-npu-text', 'style': 'font-size:12px;margin-bottom:4px' }, _('HW Offload: %s%%').format(pct)),
+			E('div', { 'class': 'airoha-npu-bar-track', 'style': 'height:6px' }, [
+				E('div', { 'class': 'airoha-npu-bar-fill airoha-npu-bar-'+barCls, 'style': 'width:'+pct+'%' })
 			]),
-			E('div', { 'style': 'display:flex;justify-content:space-between;font-size:11px;margin-top:4px' }, [
-				E('span', { 'class': 'soc-muted' }, _('CPU: ') + fmtK(d.rx_cpu||0)),
-				E('span', { 'class': 'soc-muted' }, _('HWF: ') + fmtK(d.rx_hwf||0)),
-				E('span', { 'class': 'soc-muted' }, _('TX: ') + fmtK(d.tx||0))
+			E('div', { 'style': 'display:flex;justify-content:space-between;gap:6px;font-size:11px;margin-top:4px' }, [
+				E('span', { 'class': 'airoha-npu-muted' }, _('CPU: %s').format(fmtK(d.rx_cpu||0))),
+				E('span', { 'class': 'airoha-npu-muted' }, _('HWF: %s').format(fmtK(d.rx_hwf||0))),
+				E('span', { 'class': 'airoha-npu-muted' }, _('TX: %s').format(fmtK(d.tx||0)))
 			])
 		]);
 	}
 
+	// CDM4 / WDMA ring. No WiFi on this board, but the queue still exists and
+	// still reports depths, so it gets a card rather than being dropped.
+	var p7 = ports[7] || { iq: 0, oq: 0, drops: 0 };
+	var cdm4Card = E('div', { 'class': 'airoha-npu-card' }, [
+		E('div', { 'style': 'display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:2px' }, [
+			E('span', { 'class': 'airoha-npu-title' }, 'CDM4 / WDMA'),
+			E('span', { 'class': 'airoha-npu-label' }, 'P7')
+		]),
+		E('div', { 'style': 'display:flex;gap:12px;font-size:11px;margin-top:6px' }, [
+			E('span', { 'class': 'airoha-npu-muted' }, 'IQ '+p7.iq),
+			E('span', { 'class': 'airoha-npu-muted' }, 'OQ '+p7.oq),
+			p7.drops > 0 ? E('span', { 'class': 'airoha-npu-error' }, _('Drop %s').format(fmtK(p7.drops))) : null
+		].filter(Boolean))
+	]);
 
 	// NPU indicator
 	var npuActive = st.npu_loaded;
-	var npuCard = E('div', { 'class': 'soc-card', 'style': 'border-color:'+(npuActive?'#00bcd4':'var(--soc-border)') }, [
-		E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;margin-bottom:4px' }, [
-			E('span', { 'style': 'font-weight:bold;color:#00bcd4;font-size:14px' }, 'NPU'),
-			E('span', { 'style': 'background:'+(npuActive?'#00695c':'#666')+';color:#fff;padding:1px 7px;border-radius:3px;font-size:10px;font-weight:600' }, npuActive ? _('ACTIVE') : _('OFF'))
+	var npuCard = E('div', { 'class': 'airoha-npu-card' + (npuActive ? ' airoha-npu-card-active' : '') }, [
+		E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px' }, [
+			E('span', { 'class': 'airoha-npu-title' }, 'NPU'),
+			E('span', { 'class': 'airoha-npu-chip '+(npuActive?'airoha-npu-chip-on':'airoha-npu-chip-off') }, npuActive ? _('Active') : _('Off'))
 		]),
-		E('div', { 'class': 'soc-label', 'style': 'margin-bottom:4px' }, '8x RISC-V via PCIe RAM'),
+		E('div', { 'class': 'airoha-npu-label', 'style': 'margin-bottom:4px' }, _('8x RISC-V via PCIe RAM')),
 		E('div', { 'style': 'font-size:11px' }, [
-			E('span', { 'class': 'soc-muted' }, _('Manages: ')),
-			E('span', { 'class': 'soc-text', 'style': 'font-size:11px' }, _('PPE init, flow offload, packet processing'))
+			E('span', { 'class': 'airoha-npu-muted' }, _('Manages:') + ' '),
+			E('span', { 'class': 'airoha-npu-text' }, _('PPE init, WDMA rings, flow stats'))
 		])
 	]);
 
 	// PPE engines with flow count
-	var ppeCard = E('div', { 'class': 'soc-card', 'style': 'border-color:#2196f3' }, [
-		E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;margin-bottom:4px' }, [
-			E('span', { 'style': 'font-weight:bold;color:#2196f3;font-size:14px' }, 'PPE Engines'),
-			E('span', { 'class': 'soc-label' }, 'P5 / P6 / P7')
+	var ppeCard = E('div', { 'class': 'airoha-npu-card airoha-npu-card-active' }, [
+		E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px' }, [
+			E('span', { 'class': 'airoha-npu-title' }, _('PPE Engines')),
+			E('span', { 'class': 'airoha-npu-label' }, 'P4 + P8')
 		]),
 		E('div', { 'style': 'display:flex;gap:16px;font-size:12px' }, [
 			E('span', {}, [
-				E('span', { 'class': 'soc-muted' }, _('Bound ')),
-				E('span', { 'class': 'soc-text', 'style': 'font-weight:bold', 'id': 'fe-ppe-bound' }, (st.offload_bound||0).toString())
+				E('span', { 'class': 'airoha-npu-muted' }, _('Bound') + ' '),
+				E('span', { 'class': 'airoha-npu-text', 'style': 'font-weight:bold' }, (st.offload_bound||0).toString())
 			]),
 			E('span', {}, [
-				E('span', { 'class': 'soc-muted' }, _('Total ')),
-				E('span', { 'class': 'soc-text', 'id': 'fe-ppe-total' }, (st.offload_total||0).toString())
+				E('span', { 'class': 'airoha-npu-muted' }, _('Total') + ' '),
+				E('span', { 'class': 'airoha-npu-text' }, (st.offload_total||0).toString())
 			])
 		])
 	]);
@@ -256,126 +185,206 @@ function renderFeDiagram(fe, st) {
 	// PSE buffer
 	var pseT = (fe.pse_used||0)+(fe.pse_free||0);
 	var pseP = pseT>0 ? ((fe.pse_used/pseT)*100).toFixed(1) : '0';
-	var pseCol = parseFloat(pseP)>80?'#f44336':parseFloat(pseP)>50?'#ff9800':'#4caf50';
 
-	// PSE port cells (all ports except P3/GDM3, which is unused on XG-040G-MD)
-	var portCells = ports.filter(function(p) { return p.port !== 3; }).map(function(p) {
-		var info = psePortMap[p.port] || { name:'P'+p.port, label:'?', color:'#666' };
+	// PSE port cells. P7 is drawn as the CDM4 card below; P3 is GDM3, which
+	// this board does not wire up, so both are skipped here.
+	var portCells = ports.filter(function(p){ return p.port !== 7 && p.port !== 3; }).map(function(p) {
+		var name = psePortMap[p.port] || '';
 		var drop = p.drops > 0;
-		return E('div', { 'class': 'soc-pse-cell', 'style': drop ? 'border-color:#f44336' : '' }, [
-			E('div', { 'style': 'font-weight:600;color:'+info.color+';font-size:11px' }, 'P'+p.port+' '+info.name),
+		return E('div', { 'class': 'airoha-npu-pse-cell' + (drop ? ' airoha-npu-pse-cell-drop' : '') }, [
+			E('div', { 'class': 'airoha-npu-text', 'style': 'font-weight:600;font-size:11px' }, ('P'+p.port+' '+name).trim()),
 			E('div', { 'style': 'display:flex;gap:8px;font-size:11px;margin-top:2px' }, [
-				E('span', { 'class': 'soc-muted' }, 'IQ '+p.iq),
-				E('span', { 'class': 'soc-muted' }, 'OQ '+p.oq),
-				drop ? E('span', { 'style': 'color:#f44336' }, fmtK(p.drops)) : null
+				E('span', { 'class': 'airoha-npu-muted' }, 'IQ '+p.iq),
+				E('span', { 'class': 'airoha-npu-muted' }, 'OQ '+p.oq),
+				drop ? E('span', { 'class': 'airoha-npu-error' }, fmtK(p.drops)) : null
 			].filter(Boolean))
 		]);
 	});
 
-	return E('div', { 'id': 'fe-diagram' }, [
+	return E('div', {}, [
 		// PSE buffer bar
-		E('div', { 'class': 'soc-card', 'style': 'margin-bottom:10px' }, [
-			E('div', { 'style': 'display:flex;justify-content:space-between;margin-bottom:4px' }, [
-				E('span', { 'class': 'soc-text', 'style': 'font-weight:bold;font-size:13px' }, _('PSE Shared Buffer')),
-				E('span', { 'class': 'soc-muted', 'style': 'font-size:12px' }, (fe.pse_used||0) + _(' used / ') + (fe.pse_free||0) + _(' free (') + pseP + '%)')
+		E('div', { 'class': 'airoha-npu-card', 'style': 'margin-bottom:10px' }, [
+			E('div', { 'style': 'display:flex;justify-content:space-between;gap:8px;margin-bottom:4px' }, [
+				E('span', { 'class': 'airoha-npu-title', 'style': 'font-size:13px' }, _('PSE Shared Buffer')),
+				E('span', { 'class': 'airoha-npu-muted', 'style': 'font-size:12px' }, _('%d used / %d free (%s%%)').format(fe.pse_used||0, fe.pse_free||0, pseP))
 			]),
-			E('div', { 'class': 'soc-bar-track', 'style': 'height:8px' }, [
-				E('div', { 'style': 'background:'+pseCol+';height:100%;width:'+pseP+'%;border-radius:4px;transition:width .5s' })
+			E('div', { 'class': 'airoha-npu-bar-track', 'style': 'height:8px' }, [
+				E('div', { 'class': 'airoha-npu-bar-fill airoha-npu-bar-'+loadClass(parseFloat(pseP)), 'style': 'width:'+pseP+'%' })
 			])
 		]),
 		// Row 1: GDM ports
-		E('div', { 'class': 'soc-gdm-grid' }, [
-			gdmCard('gdm1', 'GDM1', 'Internal Switch (1G LAN3/4)', '#ff9800', 'P0'),
-			gdmCard('gdm2', 'GDM2', 'WAN (USXGMII 10G)', '#4caf50', 'P1'),
-			gdmCard('gdm4', 'GDM4', 'LAN2 (USXGMII 10G)', '#4caf50', 'P9')
+		E('div', { 'class': 'airoha-npu-grid' }, [
+			gdmCard('gdm1', 'GDM1', _('Internal Switch (1G LAN3/4)'), 'P1'),
+			gdmCard('gdm2', 'GDM2', _('WAN (USXGMII 10G)'), 'P2'),
+			gdmCard('gdm4', 'GDM4', _('LAN2 (USXGMII 10G)'), 'P9')
 		]),
-		// Row 2: CDM1/CDM2 (CPU DMA)
-		E('div', { 'style': 'display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px' }, [
-			cdmCard('cdm1', 'CDM1', 'CPU DMA 1', 'P2'),
-			cdmCard('cdm2', 'CDM2', 'CPU DMA 2', 'P4'),
+		// Row 2: CDM1/CDM2 (CPU) + CDM4
+		E('div', { 'class': 'airoha-npu-grid' }, [
+			cdmCard('cdm1', 'CDM1', _('CPU DMA 1'), 'P0'),
+			cdmCard('cdm2', 'CDM2', _('CPU DMA 2'), 'P5'),
+			cdm4Card
 		]),
 		// Row 3: PPE + NPU
-		E('div', { 'style': 'display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px' }, [
+		E('div', { 'class': 'airoha-npu-grid' }, [
 			ppeCard,
 			npuCard
 		]),
 		// PSE port grid
-		E('div', { 'class': 'soc-text', 'style': 'font-size:12px;font-weight:600;margin-bottom:6px' }, _('PSE Port Queue Status')),
-		E('div', { 'class': 'soc-pse-grid' }, portCells)
+		E('div', { 'class': 'airoha-npu-text', 'style': 'font-size:12px;font-weight:600;margin-bottom:6px' }, _('PSE Port Queue Status')),
+		E('div', { 'class': 'airoha-npu-pse-grid' }, portCells)
 	]);
 }
 
 /* ── CPU Frequency ── */
-function freqBarState(hw, min, max, pll, gov, freqSource) {
-	var oc = gov==='performance' && pll>0 && (pll*1000)>max;
-	return { freq: oc ? pll*1000 : Math.min(hw,max), max: oc ? pll*1000 : max, oc: oc, source: freqSource || 'cpufreq' };
+// The PLL sitting above what cpufreq is allowed to ask for is an overclock
+// whichever governor is running: the direct write goes behind cpufreq's back,
+// so the governor says nothing about whether it happened.
+function freqBarState(hw, min, max, pll) {
+	var oc = pll>0 && (pll*1000)>max;
+	return { freq: oc ? pll*1000 : Math.min(hw,max), max: oc ? pll*1000 : max, oc: oc };
 }
-function renderFreqBar(hw, min, max, pll, gov, freqSource) {
-	if (!max) return E('span',{},'N/A');
-	var s = freqBarState(hw,min,max,pll,gov,freqSource);
-	var pct = Math.round(((s.freq-min)/(s.max-min))*100);
-	pct = Math.max(0,Math.min(100,pct));
-	var bg = s.oc ? 'linear-gradient(90deg,#e65100,#ff9800)' : 'linear-gradient(90deg,#2e7d32,#66bb6a)';
-	var label = s.oc ? (pll+' MHz (OC)') : fmtFreq(s.freq);
-	// PLL fallback indicator
-	var pllBadge = '';
-	if (s.source === 'pll') {
-		pllBadge = ' <span style="background:#ff9800;color:#fff;padding:1px 5px;border-radius:3px;font-size:9px;font-weight:600;margin-left:6px;">' + _('PLL Estimate') + '</span>';
-	}
-	return E('div', { 'id':'cpu-freq-bar-wrap', 'style':'display:flex;align-items:center;gap:10px' }, [
-		E('span', { 'class':'soc-muted', 'style':'font-size:90%' }, fmtFreq(min)),
-		E('div', { 'style':'flex:1;border-radius:4px;height:22px;position:relative;min-width:180px;max-width:350px;overflow:hidden', 'class':'soc-bar-track' }, [
-			E('div', { 'id':'cpu-freq-fill', 'style':'background:'+bg+';height:100%;border-radius:4px;width:'+pct+'%;transition:width .5s' }),
-			E('span', { 'id':'cpu-freq-text', 'style':'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:13px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)' }, 
-				E('span', { 'id': 'cpu-freq-label' }, label + pllBadge)
-			)
-		]),
-		E('span', { 'id':'cpu-freq-max-label', 'class':'soc-muted', 'style':'font-size:90%' }, fmtFreq(s.max))
+
+function freqBarPct(s, min) {
+	if (!(s.max > min)) return 0;
+	return Math.max(0, Math.min(100, Math.round(((s.freq-min)/(s.max-min))*100)));
+}
+
+function freqBarLabel(s, pll) {
+	return s.oc ? (pll+' MHz (OC)') : fmtFreq(s.freq);
+}
+
+function renderFreqBar(hw, min, max, pll) {
+	if (!max) return E('span',{},_('N/A'));
+	var s = freqBarState(hw,min,max,pll);
+
+	// The reading sits above the bar rather than on top of it: a label
+	// overlaying the track covers both the filled and the empty part, and no
+	// single ink colour is guaranteed to be readable on both.
+	return E('div', {}, [
+		E('div', { 'id':'airoha-npu-freq-value', 'class':'airoha-npu-freq-value' }, freqBarLabel(s, pll)),
+		E('div', { 'class':'airoha-npu-freq-row' }, [
+			E('span', { 'class':'airoha-npu-muted', 'style':'font-size:90%' }, fmtFreq(min)),
+			E('div', { 'class':'airoha-npu-bar-track airoha-npu-freq-track' }, [
+				E('div', { 'id':'airoha-npu-freq-fill', 'class':'airoha-npu-bar-fill airoha-npu-bar-'+(s.oc?'warn':'ok'), 'style':'width:'+freqBarPct(s,min)+'%' })
+			]),
+			E('span', { 'id':'airoha-npu-freq-max', 'class':'airoha-npu-muted', 'style':'font-size:90%' }, fmtFreq(s.max))
+		])
 	]);
 }
-function updateFreqBar(hw, min, max, pll, gov, freqSource) {
-	var s = freqBarState(hw,min,max,pll,gov,freqSource);
-	var el = document.getElementById('cpu-freq-label'), fl = document.getElementById('cpu-freq-fill'), ml = document.getElementById('cpu-freq-max-label');
-	if (el) {
-		var label = s.oc ? (pll+' MHz (OC)') : fmtFreq(s.freq);
-		var pllBadge = s.source === 'pll' ? ' <span style="background:#ff9800;color:#fff;padding:1px 5px;border-radius:3px;font-size:9px;font-weight:600;margin-left:6px;">' + _('PLL Estimate') + '</span>' : '';
-		el.innerHTML = label + pllBadge;
+
+function updateFreqBar(hw, min, max, pll) {
+	var s = freqBarState(hw,min,max,pll);
+	var el = document.getElementById('airoha-npu-freq-value');
+	var fl = document.getElementById('airoha-npu-freq-fill');
+	var ml = document.getElementById('airoha-npu-freq-max');
+	if (el) el.textContent = freqBarLabel(s, pll);
+	if (fl && s.max>0) {
+		fl.style.width = freqBarPct(s,min)+'%';
+		fl.className = 'airoha-npu-bar-fill airoha-npu-bar-'+(s.oc?'warn':'ok');
 	}
-	if (fl && s.max>0) { var pct=Math.max(0,Math.min(100,Math.round(((s.freq-min)/(s.max-min))*100))); fl.style.width=pct+'%'; fl.style.background=s.oc?'linear-gradient(90deg,#e65100,#ff9800)':'linear-gradient(90deg,#2e7d32,#66bb6a)'; }
 	if (ml) ml.textContent = fmtFreq(s.max);
 }
 
 function renderGovSelect(avail, active) {
 	var gs = (avail||'').trim().split(/\s+/).filter(Boolean);
-	if (!gs.length) return E('span',{},'N/A');
-	return E('select', { 'id':'cpu-governor-select','class':'cbi-input-select','style':'min-width:140px','change':function(ev){
-		var g=ev.target.value; ev.target.disabled=true;
-		callSetGovernor(g).then(function(r){ev.target.disabled=false;if(r&&r.error) ui.addNotification(null,E('p',{},_('Error: ')+r.error),'error');}).catch(function(){ev.target.disabled=false;});
+	if (!gs.length) return E('span',{},_('N/A'));
+	return E('select', { 'id':'airoha-npu-governor-select','class':'cbi-input-select','style':'min-width:140px','change':function(ev){
+		var sel=ev.target; sel.disabled=true;
+		callSetGovernor(sel.value).then(function(r){
+			if(r&&r.error) ui.addNotification(null,E('p',{},_('Error: %s').format(r.error)),'error');
+		}).catch(function(e){
+			ui.addNotification(null,E('p',{},_('Could not set the governor: %s').format(e.message)),'error');
+		}).then(function(){ sel.disabled=false; });
 	}}, gs.map(function(g){return E('option',{'value':g,'selected':g===active?'':null},g);}));
 }
+
 function renderMaxFreqSelect(avail, cur) {
 	var fs = (avail||'').trim().split(/\s+/).filter(Boolean);
-	if (!fs.length) return E('span',{},'N/A');
-	return E('select', { 'id':'cpu-maxfreq-select','class':'cbi-input-select','style':'min-width:140px','change':function(ev){
-		var f=ev.target.value; ev.target.disabled=true;
-		callSetMaxFreq(parseInt(f)).then(function(r){ev.target.disabled=false;if(r&&r.error) ui.addNotification(null,E('p',{},_('Error: ')+r.error),'error');}).catch(function(){ev.target.disabled=false;});
+	if (!fs.length) return E('span',{},_('N/A'));
+	// scaling_max_freq is not always one of scaling_available_frequencies -
+	// firmware that offers a step above the OPP table puts a value here that
+	// the list does not contain, and a select with no matching option renders
+	// blank. Carry the current value into the list so it can be displayed.
+	if (cur && fs.indexOf(String(parseInt(cur))) < 0) {
+		fs.push(String(parseInt(cur)));
+		fs.sort(function(a,b){ return parseInt(a)-parseInt(b); });
+	}
+	return E('select', { 'id':'airoha-npu-maxfreq-select','class':'cbi-input-select','style':'min-width:140px','change':function(ev){
+		var sel=ev.target; sel.disabled=true;
+		callSetMaxFreq(parseInt(sel.value)).then(function(r){
+			if(r&&r.error) ui.addNotification(null,E('p',{},_('Error: %s').format(r.error)),'error');
+		}).catch(function(e){
+			ui.addNotification(null,E('p',{},_('Could not set the maximum frequency: %s').format(e.message)),'error');
+		}).then(function(){ sel.disabled=false; });
 	}}, fs.map(function(f){return E('option',{'value':f,'selected':parseInt(f)===parseInt(cur)?'':null},(parseInt(f)/1000).toFixed(0)+' MHz');}));
 }
-function renderOcControls() {
-	var inp = E('input',{'id':'oc-freq-input','type':'number','min':'500','max':'1600','step':'50','value':'1400','class':'cbi-input-text','style':'width:100px'});
+
+function socLabel(soc) {
+	if (soc === 'an7583') return 'AN7583';
+	if (soc === 'en7581') return 'AN7581';
+	return _('Unknown');
+}
+
+// The highest frequency this package has been run at on real hardware. The
+// ceiling itself is the backend's (AIROHA_OC_MAX_MHZ), which a characterisation
+// sweep may raise well past what anyone has tested.
+var OC_TESTED_MHZ = 1400;
+
+// Ask before going past the frequency the package has been tested at. A
+// blocking confirm() freezes the whole page and is styled by the browser,
+// so use the LuCI modal and continue on its answer.
+function confirmHighFreq(mhz) {
+	return new Promise(function(resolve) {
+		ui.showModal(_('Confirm overclock'), [
+			E('p', {}, _('%d MHz is above %d MHz, which is as far as this has been tested. The board may run unstable or stop responding until it is power cycled.').format(mhz, OC_TESTED_MHZ)),
+			E('div', { 'class': 'right' }, [
+				E('button', { 'class': 'cbi-button', 'click': function() { ui.hideModal(); resolve(false); } }, _('Cancel')),
+				' ',
+				E('button', { 'class': 'cbi-button cbi-button-negative', 'click': function() { ui.hideModal(); resolve(true); } }, _('Continue'))
+			])
+		]);
+	});
+}
+
+function applyOverclock(btn, mhz) {
+	btn.disabled = true;
+	btn.textContent = _('Applying...');
+	return callSetOverclock(mhz).then(function(r) {
+		if (r && r.error)
+			ui.addNotification(null, E('p', {}, _('Failed: %s').format(r.error)), 'error');
+		else if (r && r.result === 'ok')
+			ui.addNotification(null, E('p', {}, _('CPU set to %d MHz').format(r.actual_mhz)), 'info');
+	}).catch(function(e) {
+		ui.addNotification(null, E('p', {}, _('Overclock request failed: %s').format(e.message)), 'error');
+	}).then(function() {
+		btn.disabled = false;
+		btn.textContent = _('Apply');
+	});
+}
+
+function renderOcControls(soc, ocMin, ocMax) {
+	// The PLL register map differs per SoC, so refuse to write anything when
+	// the SoC was not identified rather than poking AN7581 addresses blindly.
+	if (soc !== 'an7583' && soc !== 'en7581')
+		return E('span',{'class':'airoha-npu-muted'},_('Not available: unrecognised SoC'));
+
+	// The bounds are the backend's, not a second copy of them: it is the side
+	// that enforces them, and its ceiling is configurable.
+	ocMin = parseInt(ocMin) || 500;
+	ocMax = parseInt(ocMax) || 1600;
+
+	var inp = E('input',{'id':'airoha-npu-oc-input','type':'number','min':String(ocMin),'max':String(ocMax),'step':'50','value':String(Math.min(OC_TESTED_MHZ, ocMax)),'class':'cbi-input-text','style':'width:100px'});
 	var btn = E('button',{'class':'cbi-button cbi-button-action','style':'margin-left:8px','click':function(){
-		var f=parseInt(document.getElementById('oc-freq-input').value);
-		if(isNaN(f)||f<500||f>1600){ui.addNotification(null,E('p',{},_('Frequency must be 500-1600 MHz')),'error');return;}
-		if(f>1400&&!confirm(_('Frequencies above 1400 MHz may be unstable. Continue?'))) return;
-		btn.disabled=true;btn.textContent=_('Applying...');
-		callSetOverclock(f).then(function(r){btn.disabled=false;btn.textContent=_('Apply');
-			if(r&&r.error) ui.addNotification(null,E('p',{},_('Overclock failed: ')+r.error),'error');
-			else if(r&&r.result==='ok') ui.addNotification(null,E('p',{},_('CPU set to ')+r.actual_mhz+' MHz'),'info');
-		}).catch(function(e){btn.disabled=false;btn.textContent=_('Apply');});
+		var f=parseInt(inp.value);
+		if(isNaN(f)||f<ocMin||f>ocMax){ui.addNotification(null,E('p',{},_('The frequency must be between %d and %d MHz').format(ocMin,ocMax)),'error');return;}
+		if(f>OC_TESTED_MHZ)
+			confirmHighFreq(f).then(function(ok){ if(ok) applyOverclock(btn,f); });
+		else
+			applyOverclock(btn,f);
 	}},_('Apply'));
 	return E('div',{'style':'display:flex;align-items:center;gap:8px;flex-wrap:wrap'},[
-		inp, E('span',{'class':'soc-muted'},'MHz'), btn,
-		E('span',{'class':'soc-muted','style':'font-size:85%;margin-left:8px'},_('Direct PLL programming. Governor locked to performance. Stock max: 1200 MHz. Tested stable up to 1500 MHz.'))
+		inp, E('span',{'class':'airoha-npu-muted'},'MHz'), btn,
+		E('span',{'class':'airoha-npu-muted','style':'font-size:85%;margin-left:8px'},_('Direct PLL write, %d-%d MHz. Tested up to %d MHz.').format(ocMin,ocMax,OC_TESTED_MHZ))
 	]);
 }
 
@@ -391,94 +400,100 @@ function renderPpeRows(entries) {
 }
 
 /* ── Main View ── */
+// Only getStatus is mandatory. The PPE table needs debugfs and the Frame
+// Engine view needs devmem, both listed as optional in the README: a build
+// without them has to show the rest of the page, not a stack trace.
+function collect() {
+	return Promise.all([
+		L.resolveDefault(callNpuStatus(), {}),
+		L.resolveDefault(callPpeEntries(), {}),
+		L.resolveDefault(callFrameEngine(), {})
+	]);
+}
+
 return view.extend({
 	load: function() {
-		return Promise.all([ callNpuStatus(), callPpeEntries(), callFrameEngine() ]);
+		return collect();
 	},
+
 	render: function(data) {
-		injectCSS();
 		var st = data[0]||{}, ppe = data[1]||{}, fe = data[2]||{};
 		var entries = Array.isArray(ppe.entries) ? ppe.entries : [];
 		var memR = Array.isArray(st.memory_regions) ? st.memory_regions : [];
-		var freqSource = st.cpu_freq_source || 'cpufreq';
-		var cpuTemp = st.cpu_temp || 0;
-		var tempDisplay = cpuTemp > 0 ? (cpuTemp + ' °C') : 'N/A';
 
 		var view = E('div',{'class':'cbi-map'},[
+			// The stylesheet is part of the view, so it is torn down with the
+			// view instead of outliving it in <head> on an SPA theme.
+			E('style',{'type':'text/css'}, viewCSS),
 			E('h2',{},_('Airoha SoC Status')),
+
 			// CPU Frequency
 			E('div',{'class':'cbi-section'},[
 				E('h3',{},_('CPU Frequency')),
 				E('table',{'class':'table'},[
-					E('tr',{'class':'tr'},[ E('td',{'class':'td','width':'33%'},E('strong',{},_('Current Frequency'))), E('td',{'class':'td'}, renderFreqBar(st.cpu_hw_freq,st.cpu_min_freq,st.cpu_max_freq,st.pll_freq_mhz,st.cpu_governor,freqSource)) ]),
-					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('CPU Temperature'))), E('td',{'class':'td','id':'cpu-temp'}, tempDisplay) ]),
+					E('tr',{'class':'tr'},[ E('td',{'class':'td','width':'33%'},E('strong',{},_('Current Frequency'))), E('td',{'class':'td'}, renderFreqBar(st.cpu_hw_freq,st.cpu_min_freq,st.cpu_max_freq,st.pll_freq_mhz)) ]),
 					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Governor'))), E('td',{'class':'td'}, renderGovSelect(st.cpu_avail_governors,st.cpu_governor)) ]),
 					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Max Frequency'))), E('td',{'class':'td'}, renderMaxFreqSelect(st.cpu_avail_freqs,st.cpu_max_freq)) ]),
-					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Overclock'))), E('td',{'class':'td'}, renderOcControls()) ]),
-					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('CPU Cores'))), E('td',{'class':'td'},(st.cpu_count||0).toString()) ])
+					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Overclock'))), E('td',{'class':'td'}, renderOcControls(st.soc, st.oc_min_mhz, st.oc_max_mhz)) ]),
+					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('CPU Cores'))), E('td',{'class':'td'},(st.cpu_count||0).toString()) ]),
+					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('CPU Temperature'))), E('td',{'class':'td','id':'airoha-npu-temp'}, st.cpu_temp ? st.cpu_temp+' °C' : _('N/A')) ]),
+					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('SoC'))), E('td',{'class':'td'},socLabel(st.soc)) ])
 				])
 			]),
+
 			// NPU & Frame Engine (unified)
 			E('div',{'class':'cbi-section'},[
 				E('h3',{},_('NPU & Offload Engine')),
 				E('table',{'class':'table'},[
 					E('tr',{'class':'tr'},[ E('td',{'class':'td','width':'33%'},E('strong',{},_('NPU Status'))),
-						E('td',{'class':'td','id':'npu-status'}, st.npu_loaded ?
-							E('span',{'class':'label-success'},_('Active')+(st.npu_device?' ('+st.npu_device+')':'')) :
+						E('td',{'class':'td','id':'airoha-npu-status'}, st.npu_loaded ?
+							E('span',{'class':'label-success'},st.npu_device?_('Active (%s)').format(st.npu_device):_('Active')) :
 							E('span',{'class':'label-danger'},_('Not Active'))) ]),
 					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Firmware / Clock / Cores'))),
-						E('td',{'class':'td','id':'npu-info'}, (st.npu_version||'N/A')+' | '+(st.npu_clock?(st.npu_clock/1e6).toFixed(0)+' MHz':'N/A')+' | '+(st.npu_cores||0)+' cores') ]),
+						E('td',{'class':'td'}, _('%s | %s | %d cores').format(st.npu_version||_('N/A'), st.npu_clock?(st.npu_clock/1e6).toFixed(0)+' MHz':_('N/A'), st.npu_cores||0)) ]),
 					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Reserved Memory'))),
-						E('td',{'class':'td','id':'npu-memory'}, calcTotalMem(memR)+' ('+memR.length+' regions)') ])
+						E('td',{'class':'td'}, _('%s (%d regions)').format(calcTotalMem(memR), memR.length)) ])
 				]),
-				// Frame Engine diagram (includes PPE flows, NPU, and Ethernet ports)
-				E('div',{'style':'margin-top:12px'},[ E('h4',{'class':'soc-text','style':'font-size:14px;margin-bottom:8px'},_('Frame Engine'))]),
-				E('div',{'id':'fe-container'}, renderFeDiagram(fe, st))
+
+				// Frame Engine diagram (PPE flows, NPU indicator)
+				E('div',{'style':'margin-top:12px'},[ E('h4',{'class':'airoha-npu-text','style':'font-size:14px;margin-bottom:8px'},_('Frame Engine'))]),
+				E('div',{'id':'airoha-npu-fe-container'}, renderFeDiagram(fe, st))
 			]),
-			// PPE Flow Table - with responsive scroll wrapper
+
+			// PPE Flow Table
 			E('div',{'class':'cbi-section'},[
 				E('h3',{},_('PPE Flow Offload Entries')),
-				E('div',{'class':'soc-table-wrap'},[
-					E('table',{'class':'table','id':'ppe-entries-table'},[
-						E('tr',{'class':'tr cbi-section-table-titles'},[
-							E('th',{'class':'th'},_('Index')), E('th',{'class':'th'},_('State')), E('th',{'class':'th'},_('Type')),
-							E('th',{'class':'th'},_('Original Flow')), E('th',{'class':'th'},_('New Flow')), E('th',{'class':'th'},_('Ethernet'))
-						])
-					].concat(renderPpeRows(entries)))
-				])
+				E('table',{'class':'table','id':'airoha-npu-ppe-table'},[
+					E('tr',{'class':'tr cbi-section-table-titles'},[
+						E('th',{'class':'th'},_('Index')), E('th',{'class':'th'},_('State')), E('th',{'class':'th'},_('Type')),
+						E('th',{'class':'th'},_('Original Flow')), E('th',{'class':'th'},_('New Flow')), E('th',{'class':'th'},_('Ethernet'))
+					])
+				].concat(renderPpeRows(entries)))
 			])
 		]);
 
 		poll.add(L.bind(function() {
-			return Promise.all([ callNpuStatus(), callPpeEntries(), callFrameEngine() ]).then(L.bind(function(d) {
-				injectCSS();
+			return collect().then(L.bind(function(d) {
 				var st=d[0]||{}, ppe=d[1]||{}, fe=d[2]||{};
 				var entries = Array.isArray(ppe.entries)?ppe.entries:[];
-				var freqSrc = st.cpu_freq_source || 'cpufreq';
 
-				updateFreqBar(st.cpu_hw_freq,st.cpu_min_freq,st.cpu_max_freq,st.pll_freq_mhz,st.cpu_governor,freqSrc);
+				updateFreqBar(st.cpu_hw_freq,st.cpu_min_freq,st.cpu_max_freq,st.pll_freq_mhz);
+				var gs=document.getElementById('airoha-npu-governor-select'); if(gs&&!gs.matches(':focus')) gs.value=st.cpu_governor||'';
+				var fs=document.getElementById('airoha-npu-maxfreq-select'); if(fs&&!fs.matches(':focus')) fs.value=(st.cpu_max_freq||0).toString();
+				var tp=document.getElementById('airoha-npu-temp'); if(tp) tp.textContent = st.cpu_temp ? st.cpu_temp+' °C' : _('N/A');
 
-				// Update CPU temperature
-				var tempEl = document.getElementById('cpu-temp');
-				if (tempEl) {
-					var t = st.cpu_temp || 0;
-					tempEl.textContent = t > 0 ? (t + ' °C') : 'N/A';
-				}
+				var se=document.getElementById('airoha-npu-status');
+				if(se){se.innerHTML='';var sp=document.createElement('span');sp.className=st.npu_loaded?'label-success':'label-danger';sp.textContent=st.npu_loaded?(st.npu_device?_('Active (%s)').format(st.npu_device):_('Active')):_('Not Active');se.appendChild(sp);}
 
-				var gs=document.getElementById('cpu-governor-select'); if(gs&&!gs.matches(':focus')) gs.value=st.cpu_governor||'';
-				var fs=document.getElementById('cpu-maxfreq-select'); if(fs&&!fs.matches(':focus')) fs.value=(st.cpu_max_freq||0).toString();
+				var fc=document.getElementById('airoha-npu-fe-container'); if(fc){fc.innerHTML='';fc.appendChild(renderFeDiagram(fe, st));}
 
-				var se=document.getElementById('npu-status');
-				if(se){se.innerHTML='';var sp=document.createElement('span');sp.className=st.npu_loaded?'label-success':'label-danger';sp.textContent=st.npu_loaded?(_('Active')+(st.npu_device?' ('+st.npu_device+')':'')):_('Not Active');se.appendChild(sp);}
-
-				var fc=document.getElementById('fe-container'); if(fc){fc.innerHTML='';fc.appendChild(renderFeDiagram(fe, st));}
-
-				var tb=document.getElementById('ppe-entries-table');
+				var tb=document.getElementById('airoha-npu-ppe-table');
 				if(tb){while(tb.rows.length>1)tb.deleteRow(1);renderPpeRows(entries).forEach(function(r){tb.appendChild(r);});}
 			},this));
 		},this), 5);
 
 		return view;
 	},
+
 	handleSaveApply: null, handleSave: null, handleReset: null
 });
