@@ -232,18 +232,25 @@ pll_restore() {
 
 get_status() {
 	# === NPU Status ===
-	# Read the actually-loaded NPU firmware path from DTS (firmware-name property).
+	# Firmware path: airoha_npu.c hands NPU_EN7581_FIRMWARE_RV32 =
+	# "airoha/en7581_npu_rv32.bin" straight to request_firmware() and never
+	# looks at firmware-name. The Nokia DTS does not carry that property
+	# either, so reading DTS alone left this at "Unknown" on every XG-040G.
+	# Try DTS first (a few boards do list it), then the name the driver
+	# actually requests.
 	local npu_fw=""
 	local npu_dt="/proc/device-tree/soc/npu@1e900000/firmware-name"
 	if [ -f "$npu_dt" ]; then
-		# firmware-name is a string list (null-separated). First entry is the rv32 code.
 		local fw_rel=$(tr '\0' '\n' < "$npu_dt" 2>/dev/null | grep -m1 "rv32")
 		[ -n "$fw_rel" ] && npu_fw="/lib/firmware/$fw_rel"
 	fi
+	[ -s "$npu_fw" ] || npu_fw="/lib/firmware/airoha/en7581_npu_rv32.bin"
 
+	# No strings applet in a default busybox and no binutils on the image:
+	# split the binary on non-printables with tr instead of shelling out.
 	local npu_ver="Unknown"
-	if [ -n "$npu_fw" ] && [ -f "$npu_fw" ]; then
-		npu_ver=$(strings "$npu_fw" 2>/dev/null | grep -oE '([0-9]+\.[0-9]+\.[0-9]+-)?TLB[0-9.]+[-_v0-9]*' | head -1)
+	if [ -f "$npu_fw" ]; then
+		npu_ver=$(tr -c '[:print:]' '\n' < "$npu_fw" 2>/dev/null | grep -oE '([0-9]+\.[0-9]+\.[0-9]+-)?TLB[0-9.]+[-_v0-9]*' | head -1)
 		[ -z "$npu_ver" ] && npu_ver="Unknown"
 	fi
 
