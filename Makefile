@@ -2,6 +2,12 @@
 
 include $(TOPDIR)/rules.mk
 
+# 包名不能靠目录名推导。luci.mk 里是 LUCI_NAME?=$(notdir ${CURDIR})、
+# PKG_NAME?=$(LUCI_NAME)：本仓库被当 feed 拉下来时目录名是 feed 名，
+# 推导出的包名就和 .config 里的 CONFIG_PACKAGE_luci-app-airoha-npu 对不上，
+# 编出来固件里没有这个包。
+LUCI_NAME:=luci-app-airoha-npu
+
 PKG_VERSION:=1.3.0
 PKG_RELEASE:=1
 
