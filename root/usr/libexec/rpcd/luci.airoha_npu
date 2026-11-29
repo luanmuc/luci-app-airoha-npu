@@ -117,38 +117,50 @@ clk_src_switch() {
 
 	# xtal is always on and has no gate; every other source needs one.
 	if [ "$src" -ne 0 ]; then
-		val=$(devmem $CR_CPU_CLK_GATING)
-		devmem $CR_CPU_CLK_GATING 32 $(printf "0x%08X" $(( $val | (1 << (src - 1)) )))
+		val=$(devmem $CR_CPU_CLK_GATING 2>/dev/null)
+		[ -n "$val" ] || return 1
+		pll_write $CR_CPU_CLK_GATING $(( val | (1 << (src - 1)) )) || return 1
 	fi
 
 	# L2C SRAM interface and MCU_BIU clock divider.
-	val=$(devmem $CR_ACLKEN_DIV)
-	devmem $CR_ACLKEN_DIV 32 $(printf "0x%08X" $(( ($val & 0xFFFFFFE0) | 0x12 )))
+	val=$(devmem $CR_ACLKEN_DIV 2>/dev/null)
+	[ -n "$val" ] || return 1
+	pll_write $CR_ACLKEN_DIV $(( (val & 0xFFFFFFE0) | 0x12 )) || return 1
 
-	val=$(devmem $CR_BUS_PLL_DIV)
-	devmem $CR_BUS_PLL_DIV 32 $(printf "0x%08X" $(( ($val & 0xFFFFF9FF) | (src << 9) )))
+	val=$(devmem $CR_BUS_PLL_DIV 2>/dev/null)
+	[ -n "$val" ] || return 1
+	pll_write $CR_BUS_PLL_DIV $(( (val & 0xFFFFF9FF) | (src << 9) )) || return 1
 
-	val=$(devmem $CR_BUS_PLL_DIV)
-	[ $(( ($val >> 9) & 3 )) -eq "$src" ]
+	val=$(devmem $CR_BUS_PLL_DIV 2>/dev/null)
+	[ -n "$val" ] || return 1
+	[ $(( (val >> 9) & 3 )) -eq "$src" ]
+}
+
+# Program one PLL register. Everything below funnels through here, so a failed
+# write is reported instead of leaving the clock tree half set.
+pll_write() {
+	devmem "$1" 32 "$(printf '0x%08X' "$2")" 2>/dev/null
 }
 
 clk_src_gate_off() {
 	local src="$1" val
 
-	val=$(devmem $CR_CPU_CLK_GATING)
-	devmem $CR_CPU_CLK_GATING 32 $(printf "0x%08X" $(( $val & ~(1 << (src - 1)) )))
+	val=$(devmem $CR_CPU_CLK_GATING 2>/dev/null)
+	[ -n "$val" ] || return 1
+	pll_write $CR_CPU_CLK_GATING $(( val & ~(1 << (src - 1)) ))
 }
 
 pll_write_protect() {
 	local val
 
-	val=$(devmem $CR_PLL_WR_PROTECT)
+	val=$(devmem $CR_PLL_WR_PROTECT 2>/dev/null)
+	[ -n "$val" ] || return 1
 	case "$1" in
-	off) val=$(( ($val & 0xFFFFFF00) | WT_PROTECT_MAGIC )) ;;
-	on)  val=$(( $val & 0xFFFFFF00 )) ;;
+	off) val=$(( (val & 0xFFFFFF00) | WT_PROTECT_MAGIC )) ;;
+	on)  val=$(( val & 0xFFFFFF00 )) ;;
 	*)   return 1 ;;
 	esac
-	devmem $CR_PLL_WR_PROTECT 32 $(printf "0x%08X" $val)
+	pll_write $CR_PLL_WR_PROTECT "$val"
 }
 
 # Program PCW and POSDIV, then toggle the CHG bit so the PLL latches them.
@@ -157,27 +169,31 @@ pll_write_protect() {
 configure_armpll() {
 	local soc="$1" pcw="$2" posdiv="$3" val
 
-	val=$(devmem $CR_CPUPLL_SDM_PCW)
-	devmem $CR_CPUPLL_SDM_PCW 32 \
-		$(printf "0x%08X" $(( ($val & 0x00FFFFFF) | (pcw << 24) )))
+	val=$(devmem $CR_CPUPLL_SDM_PCW 2>/dev/null)
+	[ -n "$val" ] || return 1
+	pll_write $CR_CPUPLL_SDM_PCW $(( (val & 0x00FFFFFF) | (pcw << 24) )) || return 1
 
 	if [ "$soc" = "an7583" ]; then
-		val=$(devmem $CR_CPUPLL_SDM_POSDIV)
-		devmem $CR_CPUPLL_SDM_POSDIV 32 \
-			$(printf "0x%08X" $(( ($val & 0xFFE3FFFF) | (posdiv << 18) )))
-
-		val=$(($(devmem $CR_CPUPLL_SDM_PCW_CHG)))
-	else
-		val=$(($(devmem $CR_CPUPLL_SDM_PCW_CHG)))
-		val=$(( ($val & 0xFFFFFF8F) | (posdiv << 4) ))
+		val=$(devmem $CR_CPUPLL_SDM_POSDIV 2>/dev/null)
+		[ -n "$val" ] || return 1
+		pll_write $CR_CPUPLL_SDM_POSDIV $(( (val & 0xFFE3FFFF) | (posdiv << 18) )) || return 1
 	fi
 
-	if [ $(( $val & 1 )) -eq 1 ]; then
-		val=$(( $val & ~1 ))
+	# EN7581 keeps POSDIV and CHG in one register, so the mask carries posdiv;
+	# on AN7583 POSDIV was written above and only the CHG bit is toggled.
+	val=$(devmem $CR_CPUPLL_SDM_PCW_CHG 2>/dev/null)
+	[ -n "$val" ] || return 1
+	if [ "$soc" = "an7583" ]; then
+		:
 	else
-		val=$(( $val | 1 ))
+		val=$(( (val & 0xFFFFFF8F) | (posdiv << 4) ))
 	fi
-	devmem $CR_CPUPLL_SDM_PCW_CHG 32 $(printf "0x%08X" $val)
+	if [ $(( val & 1 )) -eq 1 ]; then
+		val=$(( val & ~1 ))
+	else
+		val=$(( val | 1 ))
+	fi
+	pll_write $CR_CPUPLL_SDM_PCW_CHG "$val"
 }
 
 # Snapshot everything set_overclock() writes, so a failed attempt can be undone.
@@ -516,8 +532,17 @@ set_overclock() {
 		return
 	fi
 
-	pll_write_protect off
-	configure_armpll "$soc" "$pcw_int" "$posdiv"
+	if ! pll_write_protect off; then
+		pll_restore
+		echo '{"error":"failed to unlock the PLL registers (registers restored)"}'
+		return
+	fi
+
+	if ! configure_armpll "$soc" "$pcw_int" "$posdiv"; then
+		pll_restore
+		echo '{"error":"failed to program the PLL (registers restored)"}'
+		return
+	fi
 
 	# ATF waits 0.5 us before switching back.
 	sleep 0.02 2>/dev/null || sleep 1
@@ -528,8 +553,16 @@ set_overclock() {
 		return
 	fi
 
-	clk_src_gate_off $CLK_SRC_PLL2
-	pll_write_protect on
+	# Gating PLL2 off is cosmetic once the mux has left it; a failure here does
+	# not affect the running frequency, so it is not worth undoing a good write.
+	clk_src_gate_off $CLK_SRC_PLL2 || true
+
+	# Re-locking the protect register must not undo a frequency that already
+	# took effect: report it, leave the clock alone.
+	local warn=""
+	if ! pll_write_protect on; then
+		warn=',"warning":"frequency applied but the PLL write protection is still off"'
+	fi
 
 	# Verify against the registers rather than trusting the writes.
 	actual=$(read_armpll_mhz "$soc")
@@ -539,8 +572,8 @@ set_overclock() {
 		return
 	fi
 
-	printf '{"result":"ok","soc":"%s","target_mhz":%d,"actual_mhz":%d,"pcw":%d,"posdiv":%d}' \
-		"$soc" "$target_mhz" "$actual" "$pcw_int" "$posdiv"
+	printf '{"result":"ok","soc":"%s","target_mhz":%d,"actual_mhz":%d,"pcw":%d,"posdiv":%d%s}' \
+		"$soc" "$target_mhz" "$actual" "$pcw_int" "$posdiv" "$warn"
 }
 
 get_frame_engine() {

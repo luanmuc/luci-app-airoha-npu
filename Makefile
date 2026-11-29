@@ -15,9 +15,10 @@ LUCI_DESCRIPTION:=Status page for Airoha EN7581 and AN7583 SoCs: NPU state and \
 	reserved memory, the Frame Engine port counters and PSE queues, the PPE \
 	flow offload table, plus CPU frequency, governor, temperature and direct \
 	PLL overclock. The Frame Engine section and the overclock control need \
-	the devmem applet, which is pulled in as a dependency; without it the \
-	rest of the page still works. The PPE table needs CONFIG_KERNEL_DEBUG_FS.
-LUCI_DEPENDS:=+luci-base +devmem @TARGET_airoha
+	the busybox devmem applet (CONFIG_BUSYBOX_CONFIG_DEVMEM=y), which is off \
+	in a default build; without it the rest of the page still works. The PPE \
+	table needs CONFIG_KERNEL_DEBUG_FS.
+LUCI_DEPENDS:=+luci-base @TARGET_airoha
 
 include $(TOPDIR)/feeds/luci/luci.mk
 

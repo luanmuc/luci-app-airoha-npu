@@ -52,7 +52,9 @@ PPE 硬件流表。
 
 - OpenWrt / ImmortalWrt，LuCI 24.10+
 - `@TARGET_airoha`
-- `devmem`（busybox applet 或独立包）——Frame Engine 与超频需要；缺失时页面其余部分正常
+- busybox 的 `devmem` applet（`CONFIG_BUSYBOX_CONFIG_DEVMEM=y`）——Frame Engine 与超频需要。
+  默认配置是关的，没有独立包可装，必须在编译时打开。缺失时页面其余部分正常，只是这两块显示
+  `devmem is not available`
 - PPE 表需要 `CONFIG_KERNEL_DEBUG_FS`
 
 ## 安装
