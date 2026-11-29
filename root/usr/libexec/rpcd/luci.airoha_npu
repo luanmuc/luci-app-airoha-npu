@@ -4,7 +4,7 @@
 
 # Escape a value for embedding in a JSON string literal.
 json_escape() {
-	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\001-\037'
 }
 
 
@@ -250,7 +250,7 @@ get_status() {
 	# split the binary on non-printables with tr instead of shelling out.
 	local npu_ver="Unknown"
 	if [ -f "$npu_fw" ]; then
-		npu_ver=$(tr -c '[:print:]' '\n' < "$npu_fw" 2>/dev/null | grep -oE '([0-9]+\.[0-9]+\.[0-9]+-)?TLB[0-9.]+[-_v0-9]*' | head -1)
+		npu_ver=$(tr -c '[:print:]' '\n' < "$npu_fw" 2>/dev/null | grep -oE '([0-9]+\.[0-9]+\.[0-9]+-)?TLB[0-9.]+[-_a-zA-Z0-9]*' | head -1 | sed 's/[-_]*$//')
 		[ -z "$npu_ver" ] && npu_ver="Unknown"
 	fi
 
@@ -596,6 +596,22 @@ set_overclock() {
 		"$soc" "$target_mhz" "$actual" "$pcw_int" "$posdiv" "$warn"
 }
 
+# devmem prints "0x....." on success and nothing on failure. Feeding an
+# empty result into $(( )) is a hard syntax error in ash: the variable stays
+# unset and then serialises into malformed JSON ("iq":,...) which kills the
+# whole card in the browser. Route every register read through here so a
+# dead /dev/mem degrades to 0 instead of taking the page down.
+devmem_dec() {
+	local v
+	v=$(devmem "$1" 2>/dev/null) || { echo 0; return; }
+	v=${v#0x}
+	v=${v#0X}
+	case "$v" in
+	''|*[!0-9a-fA-F]*) echo 0 ;;
+	*) echo $((0x$v)) ;;
+	esac
+}
+
 get_frame_engine() {
 	if ! command -v devmem > /dev/null 2>&1; then
 		echo '{"error":"devmem not available"}'
@@ -607,8 +623,8 @@ get_frame_engine() {
 	for i in 0 1 2 3 4 5 6 7 8 9; do
 		reg_q=$(printf "0x%x" $((0x1fb50150 + i * 4)))
 		reg_d=$(printf "0x%x" $((0x1fb50120 + i * 4)))
-		local qval=$(($(devmem $reg_q)))
-		local dval=$(($(devmem $reg_d)))
+		local qval=$(devmem_dec $reg_q)
+		local dval=$(devmem_dec $reg_d)
 		local iq=$(( (qval >> 16) & 0xFFFF ))
 		local oq=$(( qval & 0xFFFF ))
 		[ -n "$pse_ports" ] && pse_ports="${pse_ports},"
@@ -616,39 +632,39 @@ get_frame_engine() {
 	done
 
 	# PSE shared buffer
-	local psb=$(($(devmem 0x1fb50104)))
+	local psb=$(devmem_dec 0x1fb50104)
 	local pse_used=$(( (psb >> 16) & 0xFFFF ))
 	local pse_free=$(( psb & 0x7FFF ))
 
 	# GDM counters (TX_OK, TX_DROP, RX_OK, RX_FC_DROP, RX_OVER_DROP)
 	# Read as hex to handle large 32-bit counters
-	local gdm1_tx=$(($(devmem 0x1fb50604)))
-	local gdm1_txd=$(($(devmem 0x1fb50608)))
-	local gdm1_rx=$(($(devmem 0x1fb50648)))
-	local gdm1_rxd=$(($(devmem 0x1fb5064c)))
+	local gdm1_tx=$(devmem_dec 0x1fb50604)
+	local gdm1_txd=$(devmem_dec 0x1fb50608)
+	local gdm1_rx=$(devmem_dec 0x1fb50648)
+	local gdm1_rxd=$(devmem_dec 0x1fb5064c)
 
-	local gdm2_tx=$(($(devmem 0x1fb51604)))
-	local gdm2_txd=$(($(devmem 0x1fb51608)))
-	local gdm2_rx=$(($(devmem 0x1fb51648)))
-	local gdm2_rxd=$(($(devmem 0x1fb5164c)))
+	local gdm2_tx=$(devmem_dec 0x1fb51604)
+	local gdm2_txd=$(devmem_dec 0x1fb51608)
+	local gdm2_rx=$(devmem_dec 0x1fb51648)
+	local gdm2_rxd=$(devmem_dec 0x1fb5164c)
 
-	local gdm4_tx=$(($(devmem 0x1fb52604)))
-	local gdm4_txd=$(($(devmem 0x1fb52608)))
-	local gdm4_rx=$(($(devmem 0x1fb52648)))
-	local gdm4_rxd=$(($(devmem 0x1fb5264c)))
+	local gdm4_tx=$(devmem_dec 0x1fb52604)
+	local gdm4_txd=$(devmem_dec 0x1fb52608)
+	local gdm4_rx=$(devmem_dec 0x1fb52648)
+	local gdm4_rxd=$(devmem_dec 0x1fb5264c)
 
 	# CDM counters (TX_OK, RXCPU_OK, RXHWF_OK, RXCPU_DROP, RXHWF_DROP)
-	local cdm1_tx=$(($(devmem 0x1fb50580)))
-	local cdm1_rxcpu=$(($(devmem 0x1fb50590)))
-	local cdm1_rxhwf=$(($(devmem 0x1fb50594)))
-	local cdm1_rxcpud=$(($(devmem 0x1fb505a0)))
-	local cdm1_rxhwfd=$(($(devmem 0x1fb505a4)))
+	local cdm1_tx=$(devmem_dec 0x1fb50580)
+	local cdm1_rxcpu=$(devmem_dec 0x1fb50590)
+	local cdm1_rxhwf=$(devmem_dec 0x1fb50594)
+	local cdm1_rxcpud=$(devmem_dec 0x1fb505a0)
+	local cdm1_rxhwfd=$(devmem_dec 0x1fb505a4)
 
-	local cdm2_tx=$(($(devmem 0x1fb51580)))
-	local cdm2_rxcpu=$(($(devmem 0x1fb51590)))
-	local cdm2_rxhwf=$(($(devmem 0x1fb51594)))
-	local cdm2_rxcpud=$(($(devmem 0x1fb515a0)))
-	local cdm2_rxhwfd=$(($(devmem 0x1fb515a4)))
+	local cdm2_tx=$(devmem_dec 0x1fb51580)
+	local cdm2_rxcpu=$(devmem_dec 0x1fb51590)
+	local cdm2_rxhwf=$(devmem_dec 0x1fb51594)
+	local cdm2_rxcpud=$(devmem_dec 0x1fb515a0)
+	local cdm2_rxhwfd=$(devmem_dec 0x1fb515a4)
 
 	printf '{"pse_ports":[%s],"pse_used":%d,"pse_free":%d,' "$pse_ports" "$pse_used" "$pse_free"
 	printf '"gdm1":{"tx":%d,"tx_drop":%d,"rx":%d,"rx_drop":%d},' "$gdm1_tx" "$gdm1_txd" "$gdm1_rx" "$gdm1_rxd"
