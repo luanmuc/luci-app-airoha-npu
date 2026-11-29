@@ -311,19 +311,32 @@ get_status() {
 	fi
 
 	# === CPU Temperature ===
-	# Prefer a thermal zone whose type names a cpu/soc/core sensor; fall back
-	# to zone0. thermal_zone*/temp reports millidegrees Celsius.
+	# thermal_zone*/temp reports millidegrees Celsius. Prefer the CPU die
+	# sensor, which tracks core temperature; cpu-thermal reads the main ADC.
+	# Then any cpu/soc/core zone, then zone0.
 	local cpu_temp=0 thermal_path="" ztype
 	for z in /sys/class/thermal/thermal_zone*/type; do
 		[ -f "$z" ] || continue
 		ztype=$(tr '[:upper:]' '[:lower:]' < "$z" 2>/dev/null)
 		case "$ztype" in
-			*cpu*|*soc*|*core*)
+			*cpu-die*|*cpu_die*)
 				thermal_path="${z%/type}/temp"
 				break
 				;;
 		esac
 	done
+	if [ -z "$thermal_path" ]; then
+		for z in /sys/class/thermal/thermal_zone*/type; do
+			[ -f "$z" ] || continue
+			ztype=$(tr '[:upper:]' '[:lower:]' < "$z" 2>/dev/null)
+			case "$ztype" in
+				*cpu*|*soc*|*core*)
+					thermal_path="${z%/type}/temp"
+					break
+					;;
+			esac
+		done
+	fi
 	if [ -z "$thermal_path" ] && [ -f /sys/class/thermal/thermal_zone0/temp ]; then
 		thermal_path=/sys/class/thermal/thermal_zone0/temp
 	fi
