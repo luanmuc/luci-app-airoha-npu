@@ -8,6 +8,7 @@ var callNpuStatus = rpc.declare({ object: 'luci.airoha_npu', method: 'getStatus'
 var callPpeEntries = rpc.declare({ object: 'luci.airoha_npu', method: 'getPpeEntries' });
 var callFrameEngine = rpc.declare({ object: 'luci.airoha_npu', method: 'getFrameEngine' });
 var callSetGovernor = rpc.declare({ object: 'luci.airoha_npu', method: 'setGovernor', params: ['governor'] });
+var callSetMinFreq = rpc.declare({ object: 'luci.airoha_npu', method: 'setMinFreq', params: ['freq'] });
 var callSetMaxFreq = rpc.declare({ object: 'luci.airoha_npu', method: 'setMaxFreq', params: ['freq'] });
 var callSetOverclock = rpc.declare({ object: 'luci.airoha_npu', method: 'setOverclock', params: ['freq_mhz'] });
 
@@ -285,38 +286,80 @@ function updateFreqBar(hw, min, max, pll) {
 	if (ml) ml.textContent = fmtFreq(s.max);
 }
 
+function showRpcWarning(r) {
+	if (r && r.warning)
+		ui.addNotification(null, E('p', {}, r.warning), 'warning');
+}
+
 function renderGovSelect(avail, active) {
 	var gs = (avail||'').trim().split(/\s+/).filter(Boolean);
 	if (!gs.length) return E('span',{},_('N/A'));
-	return E('select', { 'id':'airoha-npu-governor-select','class':'cbi-input-select','style':'min-width:140px','change':function(ev){
-		var sel=ev.target; sel.disabled=true;
-		callSetGovernor(sel.value).then(function(r){
-			if(r&&r.error) ui.addNotification(null,E('p',{},_('Error: %s').format(r.error)),'error');
-		}).catch(function(e){
+
+	var sel = E('select', { 'id':'airoha-npu-governor-select','class':'cbi-input-select','style':'min-width:140px' },
+		gs.map(function(g){return E('option',{'value':g,'selected':g===active?'':null},g);}));
+	var previous = sel.value;
+
+	sel.addEventListener('change', function() {
+		sel.disabled = true;
+		callSetGovernor(sel.value).then(function(r) {
+			if (r && r.error) {
+				sel.value = previous;
+				ui.addNotification(null,E('p',{},_('Error: %s').format(r.error)),'error');
+			} else {
+				previous = sel.value;
+				showRpcWarning(r);
+			}
+		}).catch(function(e) {
+			sel.value = previous;
 			ui.addNotification(null,E('p',{},_('Could not set the governor: %s').format(e.message)),'error');
-		}).then(function(){ sel.disabled=false; });
-	}}, gs.map(function(g){return E('option',{'value':g,'selected':g===active?'':null},g);}));
+		}).then(function(){ sel.disabled = false; });
+	});
+
+	return sel;
 }
 
-function renderMaxFreqSelect(avail, cur) {
+function renderFreqSelect(kind, avail, cur) {
 	var fs = (avail||'').trim().split(/\s+/).filter(Boolean);
 	if (!fs.length) return E('span',{},_('N/A'));
-	// scaling_max_freq is not always one of scaling_available_frequencies -
-	// firmware that offers a step above the OPP table puts a value here that
-	// the list does not contain, and a select with no matching option renders
-	// blank. Carry the current value into the list so it can be displayed.
+
+	// scaling_min_freq/scaling_max_freq are not always present in
+	// scaling_available_frequencies - firmware that offers a boost step puts
+	// a value here that the list does not contain, and a select with no
+	// matching option renders blank. Carry the current value into the list so
+	// it can be displayed and set again.
 	if (cur && fs.indexOf(String(parseInt(cur))) < 0) {
 		fs.push(String(parseInt(cur)));
 		fs.sort(function(a,b){ return parseInt(a)-parseInt(b); });
 	}
-	return E('select', { 'id':'airoha-npu-maxfreq-select','class':'cbi-input-select','style':'min-width:140px','change':function(ev){
-		var sel=ev.target; sel.disabled=true;
-		callSetMaxFreq(parseInt(sel.value)).then(function(r){
-			if(r&&r.error) ui.addNotification(null,E('p',{},_('Error: %s').format(r.error)),'error');
-		}).catch(function(e){
-			ui.addNotification(null,E('p',{},_('Could not set the maximum frequency: %s').format(e.message)),'error');
-		}).then(function(){ sel.disabled=false; });
-	}}, fs.map(function(f){return E('option',{'value':f,'selected':parseInt(f)===parseInt(cur)?'':null},(parseInt(f)/1000).toFixed(0)+' MHz');}));
+
+	var isMin = kind === 'min';
+	var id = 'airoha-npu-' + kind + 'freq-select';
+	var setter = isMin ? callSetMinFreq : callSetMaxFreq;
+	var sel = E('select', { 'id':id,'class':'cbi-input-select','style':'min-width:140px' },
+		fs.map(function(f){return E('option',{'value':f,'selected':parseInt(f)===parseInt(cur)?'':null},(parseInt(f)/1000).toFixed(0)+' MHz');}));
+	var previous = sel.value;
+
+	sel.addEventListener('change', function() {
+		sel.disabled = true;
+		setter(parseInt(sel.value)).then(function(r) {
+			if (r && r.error) {
+				sel.value = previous;
+				ui.addNotification(null,E('p',{},(isMin
+					? _('Could not set the minimum frequency: %s')
+					: _('Could not set the maximum frequency: %s')).format(r.error)),'error');
+			} else {
+				previous = sel.value;
+				showRpcWarning(r);
+			}
+		}).catch(function(e) {
+			sel.value = previous;
+			ui.addNotification(null,E('p',{},(isMin
+				? _('Could not set the minimum frequency: %s')
+				: _('Could not set the maximum frequency: %s')).format(e.message)),'error');
+		}).then(function(){ sel.disabled = false; });
+	});
+
+	return sel;
 }
 
 function socLabel(soc) {
@@ -384,7 +427,7 @@ function renderOcControls(soc, ocMin, ocMax) {
 	}},_('Apply'));
 	return E('div',{'style':'display:flex;align-items:center;gap:8px;flex-wrap:wrap'},[
 		inp, E('span',{'class':'airoha-npu-muted'},'MHz'), btn,
-		E('span',{'class':'airoha-npu-muted','style':'font-size:85%;margin-left:8px'},_('Direct PLL write, %d-%d MHz. Tested up to %d MHz.').format(ocMin,ocMax,OC_TESTED_MHZ))
+		E('span',{'class':'airoha-npu-muted','style':'font-size:85%;margin-left:8px'},_('Direct PLL write, %d-%d MHz. Tested up to %d MHz; not re-applied after reboot.').format(ocMin,ocMax,OC_TESTED_MHZ))
 	]);
 }
 
@@ -433,12 +476,14 @@ return view.extend({
 				E('table',{'class':'table'},[
 					E('tr',{'class':'tr'},[ E('td',{'class':'td','width':'33%'},E('strong',{},_('Current Frequency'))), E('td',{'class':'td'}, renderFreqBar(st.cpu_hw_freq,st.cpu_min_freq,st.cpu_max_freq,st.pll_freq_mhz)) ]),
 					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Governor'))), E('td',{'class':'td'}, renderGovSelect(st.cpu_avail_governors,st.cpu_governor)) ]),
-					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Max Frequency'))), E('td',{'class':'td'}, renderMaxFreqSelect(st.cpu_avail_freqs,st.cpu_max_freq)) ]),
+					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Min Frequency'))), E('td',{'class':'td'}, renderFreqSelect('min',st.cpu_avail_freqs,st.cpu_min_freq)) ]),
+					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Max Frequency'))), E('td',{'class':'td'}, renderFreqSelect('max',st.cpu_avail_freqs,st.cpu_max_freq)) ]),
 					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Overclock'))), E('td',{'class':'td'}, renderOcControls(st.soc, st.oc_min_mhz, st.oc_max_mhz)) ]),
 					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('CPU Cores'))), E('td',{'class':'td'},(st.cpu_count||0).toString()) ]),
 					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('CPU Temperature'))), E('td',{'class':'td','id':'airoha-npu-temp'}, st.cpu_temp ? st.cpu_temp+' °C' : _('N/A')) ]),
 					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('SoC'))), E('td',{'class':'td'},socLabel(st.soc)) ])
-				])
+				]),
+				E('p',{'class':'airoha-npu-muted','style':'font-size:90%;margin-top:6px'},_('Governor and frequency limits are saved to /etc/config/cpufreq and re-applied at boot.'))
 			]),
 
 			// NPU & Frame Engine (unified)
@@ -473,12 +518,18 @@ return view.extend({
 		]);
 
 		poll.add(L.bind(function() {
+			// A hidden tab should not keep reading devmem and debugfs every
+			// interval. The next visible poll picks the page up again.
+			if (document.hidden)
+				return Promise.resolve();
+
 			return collect().then(L.bind(function(d) {
 				var st=d[0]||{}, ppe=d[1]||{}, fe=d[2]||{};
 				var entries = Array.isArray(ppe.entries)?ppe.entries:[];
 
 				updateFreqBar(st.cpu_hw_freq,st.cpu_min_freq,st.cpu_max_freq,st.pll_freq_mhz);
 				var gs=document.getElementById('airoha-npu-governor-select'); if(gs&&!gs.matches(':focus')) gs.value=st.cpu_governor||'';
+				var mn=document.getElementById('airoha-npu-minfreq-select'); if(mn&&!mn.matches(':focus')) mn.value=(st.cpu_min_freq||0).toString();
 				var fs=document.getElementById('airoha-npu-maxfreq-select'); if(fs&&!fs.matches(':focus')) fs.value=(st.cpu_max_freq||0).toString();
 				var tp=document.getElementById('airoha-npu-temp'); if(tp) tp.textContent = st.cpu_temp ? st.cpu_temp+' °C' : _('N/A');
 
@@ -490,7 +541,7 @@ return view.extend({
 				var tb=document.getElementById('airoha-npu-ppe-table');
 				if(tb){while(tb.rows.length>1)tb.deleteRow(1);renderPpeRows(entries).forEach(function(r){tb.appendChild(r);});}
 			},this));
-		},this), 5);
+		},this), 10);
 
 		return view;
 	},

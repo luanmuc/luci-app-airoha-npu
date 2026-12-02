@@ -152,6 +152,11 @@ msgstr ""
 
 #: htdocs/luci-static/resources/view/airoha_npu/status.js:317
 #, javascript-format
+msgid "Could not set the minimum frequency: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/airoha_npu/status.js:329
+#, javascript-format
 msgid "Could not set the maximum frequency: %s"
 msgstr ""
 
@@ -213,7 +218,7 @@ msgstr ""
 
 #: htdocs/luci-static/resources/view/airoha_npu/status.js:387
 #, javascript-format
-msgid "Direct PLL write, %d-%d MHz. Tested up to %d MHz."
+msgid "Direct PLL write, %d-%d MHz. Tested up to %d MHz; not re-applied after reboot."
 msgstr ""
 
 #: htdocs/luci-static/resources/view/airoha_npu/status.js:428
@@ -233,7 +238,15 @@ msgid "Governor"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/airoha_npu/status.js:436
+msgid "Min Frequency"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/airoha_npu/status.js:437
 msgid "Max Frequency"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/airoha_npu/status.js:446
+msgid "Governor and frequency limits are saved to /etc/config/cpufreq and re-applied at boot."
 msgstr ""
 
 #: htdocs/luci-static/resources/view/airoha_npu/status.js:437

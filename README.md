@@ -11,16 +11,18 @@ PPE 硬件流表。
 
 ### CPU 频率
 
-- 当前频率、硬件实际频率（PLL 回读）、可调最高频率
+- 当前频率、硬件实际频率（PLL 回读）
 - 调频策略（governor）切换
-- 从 `scaling_available_frequencies` 和 boost 步进中列出可选频率
+- 最小/最大频率设置，从 `scaling_available_frequencies` 和 boost 步进中列出可选频率
+- governor、min/max 写入 `/etc/config/cpufreq`（与 `luci-app-cpufreq` 同一份配置），
+  由 `/etc/init.d/airoha-npu` 在开机时重新应用；只改 sysfs、不落盘的设置重启后会丢失
 
 ### 超频
 
 - 直接写 CPU PLL 寄存器，范围 500–1600 MHz（默认上限，可由
-  `AIROHA_OC_MAX_MHZ` 覆盖）
+  `AIROHA_OC_MAX_MHZ` 覆盖）；该值不写入 UCI，重启后恢复 BL31 的默认频率
 - 按 SoC 选择寄存器组：EN7581 与 AN7583 的写保护魔数和 PCW/POSDIV 布局不同
-- 写入前先快照 CLK_MUX、BUS_DIV、PCW、POSDIV、CHG、写保护六个寄存器；
+- 写入前先快照 CLK_GATING、ACLKEN_DIV、BUS_DIV、PCW、POSDIV、CHG、写保护七个寄存器；
   任一步失败或回读不到频率就整体还原，不会把板子留在半切换状态
 - 原始值读不到时直接拒绝执行，避免"回滚成 0"把 PLL 清零
 
@@ -52,6 +54,7 @@ PPE 硬件流表。
 
 - OpenWrt / ImmortalWrt，LuCI 24.10+
 - `@TARGET_airoha`
+- `jsonfilter`（rpcd 后端解析 setGovernor / setMinFreq / setMaxFreq 的参数）
 - busybox 的 `devmem` applet（`CONFIG_BUSYBOX_CONFIG_DEVMEM=y`）——Frame Engine 与超频需要。
   默认配置是关的，没有独立包可装，必须在编译时打开。缺失时页面其余部分正常，只是这两块显示
   `devmem is not available`
@@ -73,9 +76,11 @@ make package/luci-app-airoha-npu/compile V=s
 scp root/usr/libexec/rpcd/luci.airoha_npu root@router:/usr/libexec/rpcd/
 scp root/usr/share/luci/menu.d/luci-app-airoha-npu.json root@router:/usr/share/luci/menu.d/
 scp root/usr/share/rpcd/acl.d/luci-app-airoha-npu.json root@router:/usr/share/rpcd/acl.d/
+scp root/etc/init.d/airoha-npu root@router:/etc/init.d/
+scp root/etc/uci-defaults/90-airoha-npu root@router:/etc/uci-defaults/
 scp htdocs/luci-static/resources/view/airoha_npu/status.js root@router:/www/luci-static/resources/view/airoha_npu/
 
-ssh root@router 'chmod +x /usr/libexec/rpcd/luci.airoha_npu && /etc/init.d/rpcd restart'
+ssh root@router 'chmod +x /usr/libexec/rpcd/luci.airoha_npu /etc/init.d/airoha-npu /etc/uci-defaults/90-airoha-npu && /etc/init.d/airoha-npu enable && /etc/init.d/rpcd restart'
 ```
 
 `luci.airoha_npu` 必须带可执行位，rpcd 只加载可执行脚本；丢了执行位，页面会报
@@ -86,6 +91,7 @@ ssh root@router 'chmod +x /usr/libexec/rpcd/luci.airoha_npu && /etc/init.d/rpcd 
 | 数据 | 来源 | 必需 |
 |------|------|------|
 | NPU 状态 | `/sys/bus/platform/drivers/airoha-npu/`、`dmesg`、`/proc/device-tree` | 是 |
+| 保留内存 | 优先 `dmesg`，受限时回退 `/proc/iomem` | 否 |
 | CPU 频率 | `/sys/devices/system/cpu/cpufreq/policy0/` | 是 |
 | CPU 温度 | `/sys/class/thermal/thermal_zone*/` | 否 |
 | PPE 表 | `/sys/kernel/debug/ppe/{entries,bind}` | debugfs |
@@ -100,12 +106,26 @@ ssh root@router 'chmod +x /usr/libexec/rpcd/luci.airoha_npu && /etc/init.d/rpcd 
 | `getPpeEntries` | PPE 流表（前 100 条） | — |
 | `getFrameEngine` | PSE / GDM / CDM 计数 | — |
 | `setGovernor` | 切换调频策略 | `governor` |
+| `setMinFreq` | 设置最低频率 | `freq`（kHz） |
 | `setMaxFreq` | 设置最高频率 | `freq`（kHz） |
-| `setOverclock` | 直接设置 PLL 频率 | `freq_mhz` |
+| `setOverclock` | 直接设置 PLL 频率（不持久化） | `freq_mhz` |
 
 ACL 只授予上述 ubus 方法，不开放 `/dev/mem` 或 `/sys` 的文件级权限。
 
 ## 版本历史
+
+### v1.3.1
+
+- governor、最小/最大频率写入 `/etc/config/cpufreq`，新增 `/etc/init.d/airoha-npu`
+  开机重新应用；与 `luci-app-cpufreq` 共用配置，避免两套设置互相覆盖
+- 修复 `grep -c` 无匹配时 `|| echo 0` 输出两行、导致 `printf %d` 生成非法 JSON 的问题
+- 修复 GDM TX 丢弃读错偏移（+0x108 → +0x118），RX 丢弃改为汇总 FC/RC/overflow/error
+- 修复 PPE 表中 DS-LITE、6RD、UNKNOWN 的类型字段把 `orig=` 误拼进类型
+- 修复 `dmesg` 受限时保留内存为空：回退 `/proc/iomem`
+- CPU 核数改按 `/proc/cpuinfo` 统计在线核心
+- 超频失败时同时恢复原 governor；快照补上 ACLKEN_DIV（六→七个寄存器）；成功值不持久化，页面已注明
+- 轮询间隔 5s → 10s，隐藏标签页时暂停；新增最低频率选择
+- 依赖显式加入 `jsonfilter`
 
 ### v1.3.0
 

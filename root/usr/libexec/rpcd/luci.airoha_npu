@@ -7,6 +7,29 @@ json_escape() {
 	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\001-\037'
 }
 
+# printf %d aborts the whole JSON line when it sees an empty string or a
+# non-numeric value. Every counter read from procfs/sysfs goes through here.
+as_uint() {
+	case "$1" in
+		''|*[!0-9]*) echo 0 ;;
+		*) echo "$1" ;;
+	esac
+}
+
+# Save the CPU settings in the same UCI file luci-app-cpufreq uses, so a
+# reboot re-applies them and both pages see one source of truth. The write
+# is best-effort: a read-only /etc/config must not turn a successful sysfs
+# change into an error, so callers only report it as a warning.
+uci_persist_cpufreq() {
+	local key="$1" value="$2"
+
+	command -v uci > /dev/null 2>&1 || return 1
+	uci -q get cpufreq.cpufreq > /dev/null 2>&1 || \
+		uci -q set cpufreq.cpufreq=settings || return 1
+	uci -q set "cpufreq.cpufreq.$key=$value" || return 1
+	uci -q commit cpufreq || return 1
+	return 0
+}
 
 #
 # CPU PLL register map.
@@ -42,11 +65,13 @@ AIROHA_OC_MIN_MHZ=500
 airoha_soc() {
 	local compat hir
 
-	compat=$(tr '\0' '\n' < /proc/device-tree/compatible 2>/dev/null)
-	case "$compat" in
-	*airoha,an7583*|*airoha,en7583*) echo "an7583"; return ;;
-	*airoha,an7581*|*airoha,en7581*) echo "en7581"; return ;;
-	esac
+	if [ -r /proc/device-tree/compatible ]; then
+		compat=$(tr '\0' '\n' < /proc/device-tree/compatible 2>/dev/null)
+		case "$compat" in
+		*airoha,an7583*|*airoha,en7583*) echo "an7583"; return ;;
+		*airoha,an7581*|*airoha,en7581*) echo "en7581"; return ;;
+		esac
+	fi
 
 	if command -v devmem > /dev/null 2>&1; then
 		hir=$(devmem 0x1fb00064 2>/dev/null)
@@ -201,6 +226,7 @@ configure_armpll() {
 # shell arithmetic, and "restoring zero" would clear the PLL rather than restore it.
 pll_snapshot() {
 	PLL_SNAP_CLK_GATING=$(devmem $CR_CPU_CLK_GATING 2>/dev/null)
+	PLL_SNAP_ACLKEN_DIV=$(devmem $CR_ACLKEN_DIV 2>/dev/null)
 	PLL_SNAP_BUS_DIV=$(devmem $CR_BUS_PLL_DIV 2>/dev/null)
 	PLL_SNAP_PCW=$(devmem $CR_CPUPLL_SDM_PCW 2>/dev/null)
 	PLL_SNAP_PROTECT=$(devmem $CR_PLL_WR_PROTECT 2>/dev/null)
@@ -210,8 +236,8 @@ pll_snapshot() {
 	else
 		PLL_SNAP_POSDIV=$(devmem $CR_CPUPLL_SDM_POSDIV 2>/dev/null)
 	fi
-	for v in "$PLL_SNAP_CLK_GATING" "$PLL_SNAP_BUS_DIV" "$PLL_SNAP_PCW" \
-	         "$PLL_SNAP_PROTECT" "$PLL_SNAP_CHG" "$PLL_SNAP_POSDIV"; do
+	for v in "$PLL_SNAP_CLK_GATING" "$PLL_SNAP_ACLKEN_DIV" "$PLL_SNAP_BUS_DIV" \
+	         "$PLL_SNAP_PCW" "$PLL_SNAP_PROTECT" "$PLL_SNAP_CHG" "$PLL_SNAP_POSDIV"; do
 		[ -n "$v" ] || return 1
 	done
 	return 0
@@ -219,7 +245,9 @@ pll_snapshot() {
 
 pll_restore() {
 	# Clock mux first: land the CPU back on its original source before the
-	# frequency registers change underneath it.
+	# frequency registers change underneath it. ACLKEN_DIV is written by
+	# clk_src_switch() too, so it belongs in the snapshot as well.
+	devmem $CR_ACLKEN_DIV 32 $(printf "0x%08X" $((PLL_SNAP_ACLKEN_DIV))) 2>/dev/null
 	devmem $CR_BUS_PLL_DIV 32 $(printf "0x%08X" $((PLL_SNAP_BUS_DIV))) 2>/dev/null
 	devmem $CR_CPUPLL_SDM_PCW 32 $(printf "0x%08X" $((PLL_SNAP_PCW))) 2>/dev/null
 	if [ "$CR_CPUPLL_SDM_POSDIV" != "$CR_CPUPLL_SDM_PCW_CHG" ]; then
@@ -228,6 +256,45 @@ pll_restore() {
 	devmem $CR_CPUPLL_SDM_PCW_CHG 32 $(printf "0x%08X" $((PLL_SNAP_CHG))) 2>/dev/null
 	devmem $CR_CPU_CLK_GATING 32 $(printf "0x%08X" $((PLL_SNAP_CLK_GATING))) 2>/dev/null
 	devmem $CR_PLL_WR_PROTECT 32 $(printf "0x%08X" $((PLL_SNAP_PROTECT))) 2>/dev/null
+}
+
+# Parse /proc/iomem reserved ranges as a fallback when dmesg is unavailable
+# (kernel.dmesg_restrict=1, or a build without the dmesg applet). The output
+# has the same shape as the dmesg parser so the UI does not need two paths.
+read_iomem_regions() {
+	local first=1 line range name start end bytes size
+
+	while IFS= read -r line; do
+		case "$line" in
+			*[Nn][Pp][Uu]*) ;;
+			*) continue ;;
+		esac
+
+		range=${line%% : *}
+		[ "$range" = "$line" ] && continue
+		name=${line#* : }
+
+		start=${range%%-*}
+		end=${range##*-}
+		case "$start$end" in
+			''|*[!0-9a-fA-F]*) continue ;;
+		esac
+
+		bytes=$((0x$end - 0x$start + 1)) 2>/dev/null || continue
+		[ "$bytes" -gt 0 ] 2>/dev/null || continue
+		if [ "$bytes" -ge 1048576 ]; then
+			size="$((bytes / 1048576)) MiB"
+		elif [ "$bytes" -ge 1024 ]; then
+			size="$((bytes / 1024)) KiB"
+		else
+			size="$bytes B"
+		fi
+
+		[ "$first" -eq 0 ] && printf ','
+		first=0
+		printf '{"name":"%s","start":"0x%s","end":"0x%s","size":"%s"}' \
+			"$(json_escape "$name")" "$start" "$end" "$size"
+	done
 }
 
 get_status() {
@@ -240,11 +307,17 @@ get_status() {
 	# actually requests.
 	local npu_fw=""
 	local npu_dt="/proc/device-tree/soc/npu@1e900000/firmware-name"
+	local soc=$(airoha_soc)
 	if [ -f "$npu_dt" ]; then
 		local fw_rel=$(tr '\0' '\n' < "$npu_dt" 2>/dev/null | grep -m1 "rv32")
 		[ -n "$fw_rel" ] && npu_fw="/lib/firmware/$fw_rel"
 	fi
-	[ -s "$npu_fw" ] || npu_fw="/lib/firmware/airoha/en7581_npu_rv32.bin"
+	if [ ! -s "$npu_fw" ]; then
+		case "$soc" in
+			an7583) npu_fw="/lib/firmware/airoha/an7583_npu_rv32.bin" ;;
+			*) npu_fw="/lib/firmware/airoha/en7581_npu_rv32.bin" ;;
+		esac
+	fi
 
 	# No strings applet in a default busybox and no binutils on the image:
 	# split the binary on non-printables with tr instead of shelling out.
@@ -270,12 +343,19 @@ get_status() {
 		npu_clock=$(cat /sys/kernel/debug/clk/npu/clk_rate 2>/dev/null || echo 0)
 	fi
 
-	local npu_cores=$(grep -c "airoha-npu-wdt" /proc/interrupts 2>/dev/null || echo 0)
+	# grep -c prints 0 and exits 1 when there is no match; `|| echo 0`
+	# would append a second line and turn the value into "0\n0", which
+	# printf %d then rejects. Keep the grep output and default only when
+	# the file itself is missing.
+	local npu_cores offload_bound offload_total
+	npu_cores=$(grep -c "airoha-npu-wdt" /proc/interrupts 2>/dev/null || true)
+	offload_bound=$(grep -c '^[0-9a-fA-F]' /sys/kernel/debug/ppe/bind 2>/dev/null || true)
+	offload_total=$(grep -c '^[0-9a-fA-F]' /sys/kernel/debug/ppe/entries 2>/dev/null || true)
+	npu_cores=$(as_uint "${npu_cores:-0}")
+	offload_bound=$(as_uint "${offload_bound:-0}")
+	offload_total=$(as_uint "${offload_total:-0}")
 
-	local offload_bound=$(cat /sys/kernel/debug/ppe/bind 2>/dev/null | grep -c "^[0-9a-fA-F]")
-	local offload_total=$(cat /sys/kernel/debug/ppe/entries 2>/dev/null | grep -c "^[0-9a-fA-F]")
-
-	local mem_info=$(dmesg | grep "reserved mem.*npu" | head -4)
+	local mem_info=$(dmesg 2>/dev/null | grep "reserved mem.*npu" | head -4)
 	local regions="[]"
 
 	if [ -n "$mem_info" ]; then
@@ -295,6 +375,8 @@ get_status() {
 		}
 		END { printf "]" }
 		')
+	elif [ -r /proc/iomem ]; then
+		regions="[$(grep -i 'npu' /proc/iomem 2>/dev/null | head -4 | read_iomem_regions)]"
 	fi
 
 	# === CPU Frequency Status ===
@@ -356,19 +438,20 @@ get_status() {
 	fi
 
 	# Read the actual PLL frequency from hardware (detects overclock).
-	local soc=$(airoha_soc)
 	local pll_freq=$(read_armpll_mhz "$soc")
 
-	# Count online CPUs
+	# Count online CPUs, not possible CPUs: offline cores have a sysfs
+	# directory too, but /proc/cpuinfo only lists the ones running.
 	local cpu_count=0
-	if [ -d "/sys/devices/system/cpu" ]; then
-		cpu_count=$(ls -d /sys/devices/system/cpu/cpu[0-9]* 2>/dev/null | wc -l)
+	if [ -r /proc/cpuinfo ]; then
+		cpu_count=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || true)
+		cpu_count=$(as_uint "${cpu_count:-0}")
 	fi
 
 	printf '{"npu_version":"%s","npu_loaded":%s,"npu_device":"%s","npu_clock":%d,"npu_cores":%d,"offload_bound":%d,"offload_total":%d,"memory_regions":%s,"cpu_cur_freq":%d,"cpu_hw_freq":%d,"cpu_governor":"%s","cpu_avail_governors":"%s","cpu_min_freq":%d,"cpu_max_freq":%d,"cpu_avail_freqs":"%s","cpu_count":%d,"pll_freq_mhz":%d,"soc":"%s","oc_min_mhz":%d,"oc_max_mhz":%d,"cpu_temp":%d}' \
-		"$(json_escape "${npu_ver:-Unknown}")" "$npu_loaded" "$(json_escape "${npu_device:-}")" "${npu_clock:-0}" "${npu_cores:-0}" "${offload_bound:-0}" "${offload_total:-0}" "$regions" \
-		"${cpu_cur_freq:-0}" "${cpu_hw_freq:-0}" "$(json_escape "${cpu_governor:-unknown}")" "$(json_escape "${cpu_avail_governors:-}")" "${cpu_min_freq:-0}" "${cpu_max_freq:-0}" "${cpu_avail_freqs:-}" "${cpu_count:-0}" "${pll_freq:-0}" "${soc:-unknown}" \
-		"$AIROHA_OC_MIN_MHZ" "$AIROHA_OC_MAX_MHZ" "${cpu_temp:-0}"
+		"$(json_escape "${npu_ver:-Unknown}")" "$npu_loaded" "$(json_escape "${npu_device:-}")" "$(as_uint "${npu_clock:-0}")" "$npu_cores" "$offload_bound" "$offload_total" "$regions" \
+		"$(as_uint "${cpu_cur_freq:-0}")" "$(as_uint "${cpu_hw_freq:-0}")" "$(json_escape "${cpu_governor:-unknown}")" "$(json_escape "${cpu_avail_governors:-}")" "$(as_uint "${cpu_min_freq:-0}")" "$(as_uint "${cpu_max_freq:-0}")" "$(json_escape "${cpu_avail_freqs:-}")" "$cpu_count" "$(as_uint "${pll_freq:-0}")" "${soc:-unknown}" \
+		"$AIROHA_OC_MIN_MHZ" "$AIROHA_OC_MAX_MHZ" "$(as_uint "${cpu_temp:-0}")"
 }
 
 get_ppe_entries() {
@@ -401,7 +484,12 @@ get_ppe_entries() {
 			subtype = ""
 		} else {
 			type = $3
-			subtype = $4
+			# DS-LITE, 6RD and UNKNOWN have no subtype; the next field is
+			# already orig=/new=/eth= and must not leak into the type.
+			if ($4 ~ /^(orig|new|eth)=/)
+				subtype = ""
+			else
+				subtype = $4
 		}
 
 		orig = ""
@@ -422,8 +510,12 @@ get_ppe_entries() {
 			eth = substr($0, RSTART+4, RLENGTH-4)
 		}
 
-		printf "{\"index\":\"%s\",\"state\":\"%s\",\"type\":\"%s %s\",\"orig\":\"%s\",\"new_flow\":\"%s\",\"eth\":\"%s\"}", \
-			index_val, state, type, subtype, orig, new_flow, eth
+		if (subtype == "")
+			printf "{\"index\":\"%s\",\"state\":\"%s\",\"type\":\"%s\",\"orig\":\"%s\",\"new_flow\":\"%s\",\"eth\":\"%s\"}", \
+				index_val, state, type, orig, new_flow, eth
+		else
+			printf "{\"index\":\"%s\",\"state\":\"%s\",\"type\":\"%s %s\",\"orig\":\"%s\",\"new_flow\":\"%s\",\"eth\":\"%s\"}", \
+				index_val, state, type, subtype, orig, new_flow, eth
 	}
 	END {
 		printf "]}"
@@ -432,27 +524,36 @@ get_ppe_entries() {
 }
 
 set_governor() {
-	local governor
-	governor=$(echo "$1" | jsonfilter -e "@.governor" 2>/dev/null)
+	local governor avail
+	governor=$(echo "$1" | jsonfilter -e "@.governor" 2>/dev/null | head -1)
 
 	if [ -z "$governor" ]; then
 		echo '{"error":"missing governor parameter"}'
 		return
 	fi
+	case "$governor" in
+		*[!A-Za-z0-9_-]*)
+			echo '{"error":"invalid governor parameter"}'
+			return
+			;;
+	esac
 
 	# Validate governor is available
-	local avail=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_available_governors 2>/dev/null)
+	avail=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_available_governors 2>/dev/null)
 	if ! echo "$avail" | grep -qw "$governor"; then
-		printf '{"error":"invalid governor: %s"}' "$governor"
+		printf '{"error":"invalid governor: %s"}' "$(json_escape "$governor")"
 		return
 	fi
 
-	echo "$governor" > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null
-	if [ $? -eq 0 ]; then
-		printf '{"result":"ok","governor":"%s"}' "$governor"
-	else
+	if ! echo "$governor" > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null; then
 		echo '{"error":"failed to set governor"}'
+		return
 	fi
+
+	local warning=""
+	uci_persist_cpufreq governor0 "$governor" || \
+		warning=',"warning":"governor applied but not saved; it will not survive a reboot"'
+	printf '{"result":"ok","governor":"%s"%s}' "$(json_escape "$governor")" "$warning"
 }
 
 # Every frequency the policy will currently accept in scaling_max_freq.
@@ -475,38 +576,90 @@ cpufreq_selectable() {
 }
 
 set_max_freq() {
-	local freq
-	freq=$(echo "$1" | jsonfilter -e "@.freq" 2>/dev/null)
+	local freq avail minfreq
 
-	if [ -z "$freq" ]; then
-		echo '{"error":"missing freq parameter"}'
-		return
-	fi
+	freq=$(echo "$1" | jsonfilter -e "@.freq" 2>/dev/null | head -1)
+	case "$freq" in
+		''|*[!0-9]*)
+			echo '{"error":"missing or invalid freq parameter"}'
+			return
+			;;
+	esac
 
-	# Validate freq is in available list
-	local avail=$(cpufreq_selectable)
+	# Validate freq is in the list the kernel currently accepts.
+	avail=$(cpufreq_selectable)
 	if ! echo "$avail" | grep -qw "$freq"; then
 		printf '{"error":"invalid frequency: %s"}' "$freq"
 		return
 	fi
 
-	echo "$freq" > /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 2>/dev/null
-	if [ $? -eq 0 ]; then
-		printf '{"result":"ok","freq":%d}' "$freq"
-	else
-		echo '{"error":"failed to set max frequency"}'
+	minfreq=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq 2>/dev/null)
+	if [ -n "$minfreq" ] && [ "$freq" -lt "$minfreq" ] 2>/dev/null; then
+		printf '{"error":"max frequency %s is below the current minimum %s"}' "$freq" "$minfreq"
+		return
 	fi
+
+	if ! echo "$freq" > /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 2>/dev/null; then
+		echo '{"error":"failed to set max frequency"}'
+		return
+	fi
+
+	local warning=""
+	uci_persist_cpufreq maxfreq0 "$freq" || \
+		warning=',"warning":"max frequency applied but not saved; it will not survive a reboot"'
+	printf '{"result":"ok","freq":%d%s}' "$freq" "$warning"
+}
+
+set_min_freq() {
+	local freq avail maxfreq
+
+	freq=$(echo "$1" | jsonfilter -e "@.freq" 2>/dev/null | head -1)
+	case "$freq" in
+		''|*[!0-9]*)
+			echo '{"error":"missing or invalid freq parameter"}'
+			return
+			;;
+	esac
+
+	avail=$(cpufreq_selectable)
+	if ! echo "$avail" | grep -qw "$freq"; then
+		printf '{"error":"invalid frequency: %s"}' "$freq"
+		return
+	fi
+
+	maxfreq=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 2>/dev/null)
+	if [ -n "$maxfreq" ] && [ "$freq" -gt "$maxfreq" ] 2>/dev/null; then
+		printf '{"error":"min frequency %s is above the current maximum %s"}' "$freq" "$maxfreq"
+		return
+	fi
+
+	if ! echo "$freq" > /sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq 2>/dev/null; then
+		echo '{"error":"failed to set min frequency"}'
+		return
+	fi
+
+	local warning=""
+	uci_persist_cpufreq minfreq0 "$freq" || \
+		warning=',"warning":"min frequency applied but not saved; it will not survive a reboot"'
+	printf '{"result":"ok","freq":%d%s}' "$freq" "$warning"
+}
+
+restore_governor() {
+	[ -n "$1" ] && echo "$1" > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null
+	return 0
 }
 
 set_overclock() {
-	local target_mhz soc posdiv pcw_int actual
+	local target_mhz soc posdiv pcw_int actual prev_gov
 
-	target_mhz=$(echo "$1" | jsonfilter -e "@.freq_mhz" 2>/dev/null)
+	target_mhz=$(echo "$1" | jsonfilter -e "@.freq_mhz" 2>/dev/null | head -1)
 
-	if [ -z "$target_mhz" ]; then
-		echo '{"error":"missing freq_mhz parameter"}'
-		return
-	fi
+	case "$target_mhz" in
+		''|*[!0-9]*)
+			echo '{"error":"missing or invalid freq_mhz parameter"}'
+			return
+			;;
+	esac
 
 	# There is no voltage control on this hardware - the AVS path in BL31 is
 	# compiled out - so everything above stock runs at stock voltage.
@@ -543,24 +696,31 @@ set_overclock() {
 	# Lock the governor to performance. Any set_performance_state - a governor
 	# change, or thermal throttling at the 95C trip - makes BL31 reprogram the
 	# PLL back to one of its own table entries and silently undo this.
-	echo performance > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null
+	prev_gov=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null)
+	if ! echo performance > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null; then
+		echo '{"error":"failed to lock the governor to performance"}'
+		return
+	fi
 
 	# From here on the order follows en7523_armpll_set().
 	if ! clk_src_switch $CLK_SRC_PLL2; then
 		pll_restore
-		echo '{"error":"failed to switch cpu clock to pll2 (registers restored)"}'
+		restore_governor "$prev_gov"
+		echo '{"error":"failed to switch cpu clock to pll2 (registers and governor restored)"}'
 		return
 	fi
 
 	if ! pll_write_protect off; then
 		pll_restore
-		echo '{"error":"failed to unlock the PLL registers (registers restored)"}'
+		restore_governor "$prev_gov"
+		echo '{"error":"failed to unlock the PLL registers (registers and governor restored)"}'
 		return
 	fi
 
 	if ! configure_armpll "$soc" "$pcw_int" "$posdiv"; then
 		pll_restore
-		echo '{"error":"failed to program the PLL (registers restored)"}'
+		restore_governor "$prev_gov"
+		echo '{"error":"failed to program the PLL (registers and governor restored)"}'
 		return
 	fi
 
@@ -569,7 +729,8 @@ set_overclock() {
 
 	if ! clk_src_switch $CLK_SRC_ARMPLL; then
 		pll_restore
-		echo '{"error":"failed to switch cpu clock back to armpll (registers restored)"}'
+		restore_governor "$prev_gov"
+		echo '{"error":"failed to switch cpu clock back to armpll (registers and governor restored)"}'
 		return
 	fi
 
@@ -588,7 +749,8 @@ set_overclock() {
 	actual=$(read_armpll_mhz "$soc")
 	if [ "${actual:-0}" -eq 0 ]; then
 		pll_restore
-		echo '{"error":"could not read back the new frequency; registers restored"}'
+		restore_governor "$prev_gov"
+		echo '{"error":"could not read back the new frequency; registers and governor restored"}'
 		return
 	fi
 
@@ -636,22 +798,23 @@ get_frame_engine() {
 	local pse_used=$(( (psb >> 16) & 0xFFFF ))
 	local pse_free=$(( psb & 0x7FFF ))
 
-	# GDM counters (TX_OK, TX_DROP, RX_OK, RX_FC_DROP, RX_OVER_DROP)
-	# Read as hex to handle large 32-bit counters
+	# GDM counters. The register block is 0x100 bytes per port, so the
+	# drop counter sits at +0x118, not at +0x108 (that is between the TX
+	# packet and byte counters).
 	local gdm1_tx=$(devmem_dec 0x1fb50604)
-	local gdm1_txd=$(devmem_dec 0x1fb50608)
+	local gdm1_txd=$(devmem_dec 0x1fb50618)
 	local gdm1_rx=$(devmem_dec 0x1fb50648)
-	local gdm1_rxd=$(devmem_dec 0x1fb5064c)
+	local gdm1_rxd=$(($(devmem_dec 0x1fb5064c) + $(devmem_dec 0x1fb50650) + $(devmem_dec 0x1fb50654) + $(devmem_dec 0x1fb50658)))
 
 	local gdm2_tx=$(devmem_dec 0x1fb51604)
-	local gdm2_txd=$(devmem_dec 0x1fb51608)
+	local gdm2_txd=$(devmem_dec 0x1fb51618)
 	local gdm2_rx=$(devmem_dec 0x1fb51648)
-	local gdm2_rxd=$(devmem_dec 0x1fb5164c)
+	local gdm2_rxd=$(($(devmem_dec 0x1fb5164c) + $(devmem_dec 0x1fb51650) + $(devmem_dec 0x1fb51654) + $(devmem_dec 0x1fb51658)))
 
 	local gdm4_tx=$(devmem_dec 0x1fb52604)
-	local gdm4_txd=$(devmem_dec 0x1fb52608)
+	local gdm4_txd=$(devmem_dec 0x1fb52618)
 	local gdm4_rx=$(devmem_dec 0x1fb52648)
-	local gdm4_rxd=$(devmem_dec 0x1fb5264c)
+	local gdm4_rxd=$(($(devmem_dec 0x1fb5264c) + $(devmem_dec 0x1fb52650) + $(devmem_dec 0x1fb52654) + $(devmem_dec 0x1fb52658)))
 
 	# CDM counters (TX_OK, RXCPU_OK, RXHWF_OK, RXCPU_DROP, RXHWF_DROP)
 	local cdm1_tx=$(devmem_dec 0x1fb50580)
@@ -676,7 +839,7 @@ get_frame_engine() {
 
 case "$1" in
 	list)
-		echo '{"getStatus":{},"getPpeEntries":{},"getFrameEngine":{},"setGovernor":{"governor":"str"},"setMaxFreq":{"freq":"int"},"setOverclock":{"freq_mhz":"int"}}'
+		echo '{"getStatus":{},"getPpeEntries":{},"getFrameEngine":{},"setGovernor":{"governor":"str"},"setMinFreq":{"freq":"int"},"setMaxFreq":{"freq":"int"},"setOverclock":{"freq_mhz":"int"}}'
 		;;
 	call)
 		case "$2" in
@@ -693,6 +856,10 @@ case "$1" in
 			setMaxFreq)
 				read input
 				set_max_freq "$input"
+				;;
+			setMinFreq)
+				read input
+				set_min_freq "$input"
 				;;
 			setOverclock)
 				read input
