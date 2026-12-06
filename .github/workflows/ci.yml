@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: JS and JSON static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: JavaScript syntax
+        run: |
+          fail=0
+          while IFS= read -r -d '' f; do
+            node --check "$f" || { echo "语法错误: $f"; fail=1; }
+          done < <(find . -type f -name '*.js' -not -path './.git/*' -print0)
+          exit "$fail"
+
+      - name: JSON syntax
+        run: |
+          fail=0
+          while IFS= read -r -d '' f; do
+            python3 -m json.tool "$f" >/dev/null || { echo "JSON 错误: $f"; fail=1; }
+          done < <(find . -type f -name '*.json' -not -path './.git/*' -print0)
+          exit "$fail"
