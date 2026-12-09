@@ -222,7 +222,7 @@ msgid "Direct PLL write, %d-%d MHz. Tested up to %d MHz; not re-applied after re
 msgstr ""
 
 #: htdocs/luci-static/resources/view/airoha_npu/status.js:428
-msgid "Airoha SoC Status"
+msgid "SoC Status"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/airoha_npu/status.js:432

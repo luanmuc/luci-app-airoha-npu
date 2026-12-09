@@ -468,7 +468,7 @@ return view.extend({
 			// The stylesheet is part of the view, so it is torn down with the
 			// view instead of outliving it in <head> on an SPA theme.
 			E('style',{'type':'text/css'}, viewCSS),
-			E('h2',{},_('Airoha SoC Status')),
+			E('h2',{},_('SoC Status')),
 
 			// CPU Frequency
 			E('div',{'class':'cbi-section'},[

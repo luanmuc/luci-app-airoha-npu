@@ -209,8 +209,8 @@ msgid "Direct PLL write, %d-%d MHz. Tested up to %d MHz; not re-applied after re
 msgstr "直接写 PLL，%d-%d MHz。实测最高 %d MHz；重启后不会自动恢复。"
 
 #: htdocs/luci-static/resources/view/airoha_npu/status.js:428
-msgid "Airoha SoC Status"
-msgstr "Airoha 芯片状态"
+msgid "SoC Status"
+msgstr "芯片状态"
 
 #: htdocs/luci-static/resources/view/airoha_npu/status.js:432
 msgid "CPU Frequency"

@@ -215,8 +215,8 @@ msgid "Direct PLL write, %d-%d MHz. Tested up to %d MHz."
 msgstr "Escritura directa en PLL, %d-%d MHz. Probado hasta %d MHz."
 
 #: htdocs/luci-static/resources/view/airoha_npu/status.js:428
-msgid "Airoha SoC Status"
-msgstr "Estado del SoC Airoha"
+msgid "SoC Status"
+msgstr "Estado del SoC"
 
 #: htdocs/luci-static/resources/view/airoha_npu/status.js:432
 msgid "CPU Frequency"
@@ -360,9 +360,6 @@ msgstr "Ethernet"
 
 #~ msgid "Poor"
 #~ msgstr "Malo"
-
-#~ msgid "SoC Status"
-#~ msgstr "Procesadores"
 
 #~ msgid "The frequency must be between 500 and 1600 MHz"
 #~ msgstr "La frecuencia debe estar entre 500 y 1600 MHz"
